@@ -1,30 +1,32 @@
+নিচের বক্সটির ওপরের ডানদিকে থাকা Copy আইকনে ক্লিক করে পুরো কোডটি কপি করুন (কোনো স্পেস কাটবেন না):
+
 name: Daily ALL-NSE Swing Trade Scan
 
 on:
-schedule:
-- cron: '30 10 * * 1-5'
-workflow_dispatch:
+  schedule:
+    - cron: '30 10 * * 1-5'
+  workflow_dispatch:
 
 jobs:
-scan-nse:
-runs-on: ubuntu-latest
+  scan-nse:
+    runs-on: ubuntu-latest
 
-steps:
-  - name: Checkout repository
-    uses: actions/checkout@v4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-  - name: Set up Python 3.11
-    uses: actions/setup-python@v5
-    with:
-      python-version: '3.11'
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
 
-  - name: Install required packages
-    run: |
-      pip install --upgrade pip
-      pip install yfinance pandas requests
+      - name: Install required packages
+        run: |
+          pip install --upgrade pip
+          pip install yfinance pandas requests
 
-  - name: Run ALL-NSE Swing EOD Scanner
-    env:
-      TELEGRAM_BOT_TOKEN: \${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TELEGRAM_CHAT_ID: \${{ secrets.TELEGRAM_CHAT_ID }}
-    run: python swing_trade_eod_bot.py
+      - name: Run ALL-NSE Swing EOD Scanner
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python swing_trade_eod_bot.py
