@@ -1,48 +1,29 @@
-{
-"name": "Daily ALL-NSE Swing Trade Scan",
-"on": {
-"schedule": [
-{
-"cron": "30 10 * * 1-5"
-}
-],
-"workflow_dispatch": {}
-},
-"permissions": {
-"contents": "write"
-},
-"jobs": {
-"scan-nse": {
-"runs-on": "ubuntu-latest",
-"steps": [
-{
-"name": "Checkout repository",
-"uses": "actions/checkout@v4"
-},
-{
-"name": "Set up Python 3.11",
-"uses": "actions/setup-python@v5",
-"with": {
-"python-version": "3.11"
-}
-},
-{
-"name": "Install required packages",
-"run": "pip install --upgrade pip && pip install yfinance pandas requests"
-},
-{
-"name": "Run ALL-NSE Swing EOD Scanner",
-"env": {
-"TELEGRAM_BOT_TOKEN": "${{ secrets.TELEGRAM_BOT_TOKEN }}",
-"TELEGRAM_CHAT_ID": "${{ secrets.TELEGRAM_CHAT_ID }}"
-},
-"run": "python swing_trade_eod_bot.py"
-},
-{
-"name": "Keep repository active (Prevent 60-day pause)",
-"run": "date -u > last_scan.txt && git config user.name 'github-actions[bot]' && git config user.email 'github-actions[bot]@users.noreply.github.com' && git add last_scan.txt && (git commit -m 'Auto keep-alive' || true) && git push"
-}
-]
-}
-}
-}
+name: Daily NSE Swing Scan
+
+on:
+  schedule:
+    - cron: '30 10 * * 1-5'  # 4:00 PM IST (Mon-Fri)
+  workflow_dispatch:         # Manual run button
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run NSE Swing Scanner Bot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python swing_trade_eod_bot.py
