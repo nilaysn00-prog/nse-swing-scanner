@@ -391,8 +391,13 @@ def build_telegram_watchlist(picks: list[dict], total_scanned: int, total_matche
         rank_badge = "👑 #1 BEST PICK" if idx == 1 else f"#{idx}"
         tags_line = f" | 🏷️ {' · '.join(p['bonus_tags'])}" if p["bonus_tags"] else ""
 
+        # Convert internal strength score into a clean 1.0 - 10.0 rating
+        rating = min(max(round((p["score"] / 220.0) * 10.0, 1), 1.0), 10.0)
+        rating_badge = "🔥 A+" if rating >= 8.5 else ("✅ A" if rating >= 7.0 else "⚡ B+")
+
         lines.append(
             f"\n<b>{rank_badge}: {p['symbol']}</b> — ₹{p['close']:.2f} (+{p['day_pct']:.2f}%)\n"
+            f"   ⭐ <b>Rating:</b> {rating}/10 ({rating_badge})\n"
             f"   🎯 <b>Setup:</b> {p['setup']}{tags_line}\n"
             f"   📊 <b>Vol:</b> {p['vol_ratio']:.1f}x | <b>RSI:</b> {p['rsi']:.1f} | <b>OCF:</b> {p['ocf']}\n"
             f"   🟢 <b>Buy Above:</b> ₹{p['entry']:.2f}\n"
