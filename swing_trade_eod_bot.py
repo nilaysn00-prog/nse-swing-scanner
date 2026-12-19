@@ -1,39 +1,13 @@
 """
 ===============================================================================
-TradePulse IN — NSE Swing Trade EOD (ALL NSE Stocks) Telegram Scanner Bot
+TradePulse IN — NSE Swing Trade EOD (ALL NSE Stocks) Telegram Scanner Bot v2.0
 ===============================================================================
-Description:
-    Automatically fetches the official NSE Equity list (~2,000+ EQ stocks)
-    and scans ALL stocks in fast parallel batches on the DAILY (1D) timeframe
-    after market close to find the #1 BEST & Top-Ranked BULLISH SWING setups
-    for the next trading day.
-    Checks two proven Swing Setups:
-      SETUP A — Fresh Breakout Momentum:
-        1. Strong Uptrend: Close > 20 EMA > 50 EMA (and Close > 200 EMA)
-        2. Breakout: Today's Close > Highest High of previous 10 trading days
-        3. Volume Accumulation: Today's Volume >= 1.5x of 20-Day Avg Volume
-        4. Strong Daily Candle: Green candle closing in the top 30% of its range
-        5. Healthy RSI (14): Between 55 and 72 (strong, not overbought)
-
-      SETUP B — Demand / 20 EMA Pullback Bounce:
-        1. Uptrend: Close > 20 EMA > 50 EMA > 200 EMA
-        2. Pullback Test: Today's Low touched near 20 EMA (within 1.5%)
-        3. Bullish Reversal Candle: Strong green close above previous day's high
-        4. Volume Confirmation: Volume >= 1.2x of 20-Day Avg Volume
-        5. Healthy RSI (14): Between 50 and 68
-
-    Sends a ranked "Tomorrow's Swing Watchlist" directly to your Telegram with:
-      - Trigger Entry (Above Today's High)
-      - Reference Stop-Loss (Below Today's Low)
-      - 1:2 Risk-Reward Reference Target
-      - Direct TradingView Daily Chart Link
-
-Requirements (Install once via Command Prompt / Terminal):
-    pip install yfinance pandas requests
-
-Disclaimer:
-    For educational & technical scanning purposes only. Not SEBI-registered
-    investment advice. Always check the Daily chart & NIFTY 50 trend before entry.
+Upgrades:
+  - Stage 1: Liquidity + Circuit Filter + ATR Anti-Chasing + Nifty 50 RS
+  - Setups : Setup A (Breakout), Setup B (20 EMA Pullback) + SMC Bonus Tags
+             (Liquidity Sweep, Bullish FVG, VCP Squeeze)
+  - Stage 2: Fundamental Quality Check (Operating Cash Flow, Market Cap, Debt)
+             run ONLY on Stage 1 shortlisted stocks to avoid rate limits.
 ===============================================================================
 """
 
@@ -42,42 +16,34 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 import requests
+import numpy as np
 import pandas as pd
 import yfinance as yf
 
 
 # =============================================================================
-# 1. USER CONFIGURATION (EDIT THESE TWO VALUES)
+# 1. USER CONFIGURATION
 # =============================================================================
 
-# Paste your Telegram Bot Token (from @BotFather) & Chat ID (from @userinfobot)
-# Automatically reads from GitHub Actions Secrets when running in the cloud
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "YOUR_TELEGRAM_BOT_TOKEN_HERE")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "YOUR_TELEGRAM_CHAT_ID_HERE")
 
-# Scan Universe Options:
-#   "ALL_NSE"   -> Scans ALL ~2,000+ NSE EQ-series stocks (Official NSE List)
-#   "NIFTY_500" -> Scans Top 500 NSE stocks (Faster: ~45 seconds)
+# "ALL_NSE" (~2,000+ EQ stocks) or "NIFTY_500" (Top 500 stocks)
 SCAN_UNIVERSE = "ALL_NSE"
 
-# Batch size for parallel downloading (50 is fast & safe from rate limits)
-BATCH_SIZE = 50
+# Batch size for parallel downloading (100 is fast & safe on GitHub Actions)
+BATCH_SIZE = 100
 
-# If False: Runs ONE full scan immediately and exits (Best for manual evening run)
-# If True : Keeps running and automatically scans Mon-Fri at 04:00 PM IST
 AUTO_SCHEDULE_DAILY = False
-DAILY_SCAN_HOUR_IST = 16    # 16 = 4:00 PM IST (After NSE closes at 3:30 PM)
+DAILY_SCAN_HOUR_IST = 16
 DAILY_SCAN_MINUTE_IST = 0
 
-# Maximum number of top-ranked stocks to send in your Telegram alert
-# (Set to 1 if you ONLY want the single #1 Best Stock, or 5 for Top 5)
 MAX_TOP_PICKS = 5
 
-# Quality & Liquidity Filters (Avoids penny stocks & illiquid operator stocks)
+# Quality & Liquidity Filters
 MIN_STOCK_PRICE = 50.0
 MIN_DAILY_TURNOVER_CR = 5.0  # Minimum ₹5 Crore avg daily turnover
 
-# Fallback Watchlist (Used only if NSE official CSV cannot be reached)
 FALLBACK_NSE_WATCHLIST = [
     "HAL.NS", "MAZDOCK.NS", "COCHINSHIP.NS", "BDL.NS", "IRCTC.NS",
     "RVNL.NS", "IRFC.NS", "PFC.NS", "RECLTD.NS", "BHEL.NS",
@@ -90,16 +56,11 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 
 # =============================================================================
-# 2. HELPER FUNCTIONS: NSE FULL STOCK LIST, TIME & TELEGRAM
+# 2. HELPER FUNCTIONS: NSE LIST, NIFTY BENCHMARK, TIME & TELEGRAM
 # =============================================================================
 
 def fetch_nse_stock_universe() -> list[str]:
-    """
-    Fetches the official live NSE stock symbol list from NSE Archives.
-    - ALL_NSE   : All active EQ-series equity stocks (~2,000+ stocks)
-    - NIFTY_500 : Top 500 liquid NSE stocks
-    Falls back to FALLBACK_NSE_WATCHLIST if offline/blocked.
-    """
+    """Fetches the official live NSE stock symbol list from NSE Archives."""
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                       "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -119,7 +80,6 @@ def fetch_nse_stock_universe() -> list[str]:
         df_list = pd.read_csv(io.StringIO(resp.text))
         df_list.columns = [c.strip().upper() for c in df_list.columns]
 
-        # Keep only normal EQ-series stocks (skips BE/SM/BZ/illiquid segments)
         if "SERIES" in df_list.columns:
             df_list = df_list[df_list["SERIES"].astype(str).str.strip().str.upper() == "EQ"]
 
@@ -133,8 +93,7 @@ def fetch_nse_stock_universe() -> list[str]:
             .tolist()
         )
 
-        # Convert to Yahoo Finance NSE format (e.g., RELIANCE -> RELIANCE.NS)
-        yf_symbols = [f"{s}.NS" for s in symbols if s and s.isalnum() or "-" in s or "&" in s]
+        yf_symbols = [f"{s}.NS" for s in symbols if s and (s.isalnum() or "-" in s or "&" in s)]
         if len(yf_symbols) >= 100:
             print(f"Loaded {len(yf_symbols)} active NSE EQ stocks successfully!")
             return yf_symbols
@@ -145,8 +104,20 @@ def fetch_nse_stock_universe() -> list[str]:
     return FALLBACK_NSE_WATCHLIST
 
 
+def get_nifty_20d_return() -> float:
+    """Fetches Nifty 50 20-day return (%) for Relative Strength comparison."""
+    try:
+        nifty = yf.download("^NSEI", period="3mo", interval="1d", progress=False, auto_adjust=False)
+        if isinstance(nifty.columns, pd.MultiIndex):
+            nifty.columns = nifty.columns.get_level_values(0)
+        if len(nifty) >= 21:
+            return float(((nifty["Close"].iloc[-1] - nifty["Close"].iloc[-21]) / nifty["Close"].iloc[-21]) * 100.0)
+    except Exception as err:
+        print(f"[Warning] Could not fetch Nifty 50 benchmark: {err}")
+    return 0.0
+
+
 def get_ist_now() -> datetime:
-    """Returns current timestamp in Indian Standard Time (IST)."""
     return datetime.now(IST)
 
 
@@ -175,11 +146,10 @@ def send_telegram_message(message: str) -> bool:
 
 
 # =============================================================================
-# 3. TECHNICAL INDICATOR HELPERS (RSI & DATAFRAME CLEANER)
+# 3. TECHNICAL INDICATOR HELPERS
 # =============================================================================
 
 def calculate_rsi(close_series: pd.Series, period: int = 14) -> pd.Series:
-    """Computes Wilder-style Exponential RSI (14)."""
     delta = close_series.diff()
     gain = delta.clip(lower=0)
     loss = -delta.clip(upper=0)
@@ -187,13 +157,21 @@ def calculate_rsi(close_series: pd.Series, period: int = 14) -> pd.Series:
     avg_gain = gain.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
 
-    rs = avg_gain / avg_loss.replace(0, float("nan"))
+    rs = avg_gain / avg_loss.replace(0, np.nan)
     rsi = 100 - (100 / (1 + rs))
     return rsi.fillna(50.0)
 
 
+def calculate_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
+    tr = pd.concat([
+        df["High"] - df["Low"],
+        (df["High"] - df["Close"].shift()).abs(),
+        (df["Low"] - df["Close"].shift()).abs()
+    ], axis=1).max(axis=1)
+    return tr.rolling(window=period).mean()
+
+
 def normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
-    """Flattens MultiIndex columns and drops incomplete rows."""
     if df is None or df.empty:
         return pd.DataFrame()
 
@@ -208,32 +186,27 @@ def normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # =============================================================================
-# 4. SWING TRADE DAILY ANALYZER (FAST BATCH ENGINE)
+# 4. STAGE 1: SWING TRADE TECHNICAL + SMC ANALYZER
 # =============================================================================
 
-def analyze_swing_dataframe(symbol: str, raw_df: pd.DataFrame) -> dict | None:
-    """
-    Evaluates a single stock's Daily (1D) DataFrame to check if it qualifies
-    for a high-probability next-day Bullish Swing Trade.
-    """
+def analyze_swing_dataframe(symbol: str, raw_df: pd.DataFrame, nifty_20d_ret: float) -> dict | None:
     try:
         df = normalize_dataframe(raw_df)
-
-        # Need at least 60 trading days (200+ ideal for 200 EMA)
         if len(df) < 60:
             return None
 
-        # Calculate Daily Swing Indicators
+        # Indicators
         df["EMA20"] = df["Close"].ewm(span=20, adjust=False).mean()
         df["EMA50"] = df["Close"].ewm(span=50, adjust=False).mean()
         df["EMA200"] = df["Close"].ewm(span=200, adjust=False).mean()
         df["RSI14"] = calculate_rsi(df["Close"], period=14)
+        df["ATR14"] = calculate_atr(df, period=14)
         df["VolSMA20"] = df["Volume"].rolling(window=20).mean()
 
-        # Latest completed daily candle & previous day's candle
         curr = df.iloc[-1]
         prev = df.iloc[-2]
         prev_10_high = float(df["High"].iloc[-11:-1].max())
+        prev_10_low = float(df["Low"].iloc[-11:-1].min())
 
         close_p = float(curr["Close"])
         open_p = float(curr["Open"])
@@ -248,28 +221,33 @@ def analyze_swing_dataframe(symbol: str, raw_df: pd.DataFrame) -> dict | None:
         ema50 = float(curr["EMA50"])
         ema200 = float(curr["EMA200"])
         rsi = float(curr["RSI14"])
+        atr14 = float(curr["ATR14"]) if pd.notna(curr["ATR14"]) else 0.0
 
-        if close_p < MIN_STOCK_PRICE or avg_vol <= 0 or high_p <= low_p:
+        if close_p < MIN_STOCK_PRICE or avg_vol <= 0 or high_p <= low_p or atr14 <= 0:
             return None
 
-        # Liquidity Filter: Skip low-volume / operator stocks (< ₹5 Cr avg daily turnover)
+        # 1. Liquidity Filter (< ₹5 Cr avg daily turnover)
         avg_turnover_cr = (close_p * avg_vol) / 1e7
         if avg_turnover_cr < MIN_DAILY_TURNOVER_CR:
+            return None
+
+        # 2. Circuit Filter (Skip stocks with >2 circuit days in last 10 sessions)
+        if (df["High"].tail(10) == df["Low"].tail(10)).sum() > 2:
+            return None
+
+        # 3. ATR Anti-Chasing Filter (Avoid stocks > 2x ATR above 20 EMA)
+        if (close_p - ema20) > (2.0 * atr14):
             return None
 
         vol_ratio = volume / avg_vol
         day_change_pct = ((close_p - prev_close) / prev_close) * 100.0 if prev_close > 0 else 0.0
 
-        # Skip circuit-locked or overextended 15%+ spikes (poor risk-reward next day)
         if day_change_pct > 14.0 or day_change_pct < 0.5:
             return None
 
-        # Candle Psychology: Close position within the day's range (1.0 = closed right at High)
         candle_range = high_p - low_p
         close_position = (close_p - low_p) / candle_range
         is_strong_green = (close_p > open_p) and (close_position >= 0.65)
-
-        # Core Uptrend Alignment
         in_uptrend = (close_p > ema20) and (ema20 > ema50) and (close_p > ema200)
 
         setup_tag = None
@@ -302,34 +280,95 @@ def analyze_swing_dataframe(symbol: str, raw_df: pd.DataFrame) -> dict | None:
         if not setup_tag:
             return None
 
+        # ---- BONUS 1: Relative Strength vs Nifty 50 ----
+        bonus_tags = []
+        stock_20d_ret = ((close_p - float(df["Close"].iloc[-21])) / float(df["Close"].iloc[-21])) * 100.0
+        rs_diff = stock_20d_ret - nifty_20d_ret
+        if rs_diff > 0 and stock_20d_ret > 0:
+            score += min(rs_diff * 1.5, 25.0)
+            bonus_tags.append(f"RS +{rs_diff:.1f}%")
+
+        # ---- BONUS 2: SMC / Price Action Triggers ----
+        liq_sweep = (low_p < prev_10_low) and (close_p > prev_10_low)
+        bullish_fvg = low_p > float(df["High"].iloc[-3])
+        vcp_squeeze = float((df["High"] - df["Low"]).tail(5).mean()) < (0.75 * float((df["High"] - df["Low"]).tail(20).mean()))
+
+        if liq_sweep:
+            score += 20.0
+            bonus_tags.append("LiqSweep")
+        elif bullish_fvg:
+            score += 15.0
+            bonus_tags.append("Bullish FVG")
+        elif vcp_squeeze:
+            score += 15.0
+            bonus_tags.append("VCP Squeeze")
+
         # Reference Swing Levels for Tomorrow
         entry_trigger = round(high_p * 1.001, 2)
-        ref_sl = round(max(low_p * 0.998, entry_trigger * 0.95), 2)
+        ref_sl = round(max(low_p * 0.998, entry_trigger - (1.5 * atr14)), 2)
         risk = max(entry_trigger - ref_sl, 0.5)
         ref_target_1_2 = round(entry_trigger + (risk * 2.0), 2)
 
-        clean_name = symbol.replace(".NS", "")
         return {
-            "symbol": clean_name,
+            "yf_symbol": symbol,
+            "symbol": symbol.replace(".NS", ""),
             "setup": setup_tag,
+            "bonus_tags": bonus_tags,
             "close": close_p,
             "day_pct": day_change_pct,
             "vol_ratio": vol_ratio,
             "turnover_cr": avg_turnover_cr,
             "rsi": rsi,
-            "ema20": ema20,
             "entry": entry_trigger,
             "sl": ref_sl,
             "target": ref_target_1_2,
-            "score": score
+            "score": score,
+            "ocf": "N/A"
         }
 
     except Exception:
         return None
 
 
+# =============================================================================
+# 5. STAGE 2: FUNDAMENTAL QUALITY CHECK (RUNS ONLY ON SHORTLISTED STOCKS)
+# =============================================================================
+
+def enrich_with_fundamentals(candidates: list[dict]) -> list[dict]:
+    """Checks Operating Cash Flow, Market Cap & Debt only for Stage 1 survivors."""
+    for item in candidates:
+        try:
+            info = yf.Ticker(item["yf_symbol"]).info
+            ocf = info.get("operatingCashflow")
+            mcap = info.get("marketCap", 0)
+            dte = info.get("debtToEquity")
+            rev_growth = info.get("revenueGrowth")
+
+            if ocf is not None and ocf > 0:
+                item["ocf"] = "Positive ✅"
+                item["score"] += 20.0
+            elif ocf is not None:
+                item["ocf"] = "Negative ⚠️"
+                item["score"] -= 10.0
+
+            if mcap and mcap >= 5_00_00_00_000:  # >= ₹500 Cr
+                item["score"] += 10.0
+
+            if (dte is not None and dte < 100) or (rev_growth is not None and rev_growth > 0.10):
+                item["score"] += 10.0
+
+        except Exception:
+            pass
+        time.sleep(0.3)
+
+    return candidates
+
+
+# =============================================================================
+# 6. TELEGRAM MESSAGE FORMATTER & MAIN SCANNER
+# =============================================================================
+
 def build_telegram_watchlist(picks: list[dict], total_scanned: int, total_matched: int) -> str:
-    """Formats the #1 Best Stock & Top-Ranked Swing Watchlist into a Telegram message."""
     today_str = get_ist_now().strftime("%d %b %Y (%a)")
 
     if not picks:
@@ -342,7 +381,7 @@ def build_telegram_watchlist(picks: list[dict], total_scanned: int, total_matche
         )
 
     lines = [
-        f"🏆 <b>BEST BULLISH SWING STOCKS (ALL NSE)</b>",
+        f"🏆 <b>BEST BULLISH SWING STOCKS (ALL NSE v2.0)</b>",
         f"📅 Date: <b>{today_str}</b> | Scanned: <b>{total_scanned}</b> | Matched: <b>{total_matched}</b>",
         f"━━━━━━━━━━━━━━━━━━━━"
     ]
@@ -350,10 +389,12 @@ def build_telegram_watchlist(picks: list[dict], total_scanned: int, total_matche
     for idx, p in enumerate(picks, start=1):
         tv_url = f"https://www.tradingview.com/chart/?symbol=NSE%3A{p['symbol']}"
         rank_badge = "👑 #1 BEST PICK" if idx == 1 else f"#{idx}"
+        tags_line = f" | 🏷️ {' · '.join(p['bonus_tags'])}" if p["bonus_tags"] else ""
+
         lines.append(
             f"\n<b>{rank_badge}: {p['symbol']}</b> — ₹{p['close']:.2f} (+{p['day_pct']:.2f}%)\n"
-            f"   🎯 <b>Setup:</b> {p['setup']}\n"
-            f"   📊 <b>Vol:</b> {p['vol_ratio']:.1f}x Avg | <b>RSI:</b> {p['rsi']:.1f} | <b>Turnover:</b> ₹{p['turnover_cr']:.0f}Cr\n"
+            f"   🎯 <b>Setup:</b> {p['setup']}{tags_line}\n"
+            f"   📊 <b>Vol:</b> {p['vol_ratio']:.1f}x | <b>RSI:</b> {p['rsi']:.1f} | <b>OCF:</b> {p['ocf']}\n"
             f"   🟢 <b>Buy Above:</b> ₹{p['entry']:.2f}\n"
             f"   🛡️ <b>Ref SL:</b> ₹{p['sl']:.2f} | 🏆 <b>1:2 Target:</b> ₹{p['target']:.2f}\n"
             f"   🔍 <a href='{tv_url}'>View Daily Chart</a>"
@@ -368,14 +409,15 @@ def build_telegram_watchlist(picks: list[dict], total_scanned: int, total_matche
 
 
 def run_eod_swing_scan():
-    """Fetches ALL NSE stocks, scans them in fast parallel batches, and sends the best picks to Telegram."""
     start_ts = time.time()
     start_time = get_ist_now().strftime("%d-%b-%Y %I:%M %p IST")
     watchlist = fetch_nse_stock_universe()
+    nifty_20d_ret = get_nifty_20d_return()
     total_stocks = len(watchlist)
     total_batches = (total_stocks + BATCH_SIZE - 1) // BATCH_SIZE
 
-    print(f"\n[{start_time}] Scanning {total_stocks} NSE stocks in {total_batches} fast batches...")
+    print(f"\n[{start_time}] Nifty 20D Return: {nifty_20d_ret:+.2f}%")
+    print(f"Scanning {total_stocks} NSE stocks in {total_batches} fast batches...")
 
     candidates = []
     for batch_num in range(total_batches):
@@ -406,7 +448,7 @@ def run_eod_swing_scan():
                 else:
                     continue
 
-                result = analyze_swing_dataframe(symbol, stock_df)
+                result = analyze_swing_dataframe(symbol, stock_df, nifty_20d_ret)
                 if result:
                     candidates.append(result)
                     batch_matches += 1
@@ -414,10 +456,15 @@ def run_eod_swing_scan():
                 continue
 
         print(f"Found {batch_matches} match(es)")
-        time.sleep(0.5)
+        time.sleep(1.0)
 
-    # Sort all matched stocks across NSE by highest Swing Strength Score
+    # Stage 2: Check Fundamentals ONLY for top 25 Stage 1 technical survivors
     candidates.sort(key=lambda x: x["score"], reverse=True)
+    if candidates:
+        print(f"\nRunning Stage 2 Fundamental Check (OCF/Debt) on top {min(len(candidates), 25)} candidates...")
+        candidates = enrich_with_fundamentals(candidates[:25])
+        candidates.sort(key=lambda x: x["score"], reverse=True)
+
     top_picks = candidates[:MAX_TOP_PICKS]
     elapsed_sec = int(time.time() - start_ts)
 
@@ -431,24 +478,14 @@ def run_eod_swing_scan():
     print("Done!\n")
 
 
-# =============================================================================
-# 5. MAIN EXECUTION
-# =============================================================================
-
 def main():
     print("==========================================================")
-    print("  TradePulse IN — ALL-NSE Swing Trade EOD Scanner Bot")
+    print("  TradePulse IN — ALL-NSE Swing Trade EOD Scanner v2.0")
     print("==========================================================")
-    print(f"Scan Universe    : {SCAN_UNIVERSE} (Batch Size: {BATCH_SIZE})")
-    print(f"Min Turnover     : ₹{MIN_DAILY_TURNOVER_CR} Cr | Min Price: ₹{MIN_STOCK_PRICE}")
-    print(f"Top Picks Sent   : Top {MAX_TOP_PICKS} Best Ranked Stock(s)")
-    print(f"Mode             : {'Daily Auto-Schedule (4:00 PM IST)' if AUTO_SCHEDULE_DAILY else 'Run Once Immediately'}")
-
     if not AUTO_SCHEDULE_DAILY:
         run_eod_swing_scan()
         return
 
-    # Optional: Keep running in background and scan every Mon-Fri at 4:00 PM IST
     last_run_date = None
     print("Waiting for 4:00 PM IST (Mon–Fri)... Press Ctrl + C to stop.")
     try:
