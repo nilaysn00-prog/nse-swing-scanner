@@ -313,3 +313,15 @@ def run_eod_swing_scan():
 
 if __name__ == "__main__":
     run_eod_swing_scan()
+
+import json
+from datetime import datetime, timezone, timedelta
+
+def save_latest_alerts(symbols: list[str], out_file: str = "latest_alerts.json") -> None:
+    ist = timezone(timedelta(hours=5, minutes=30))
+    payload = {
+        "date": datetime.now(ist).strftime("%Y-%m-%d"),
+        "symbols": sorted(set(s.replace(".NS", "").upper().strip() for s in symbols if s)),
+    }
+    with open(out_file, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
