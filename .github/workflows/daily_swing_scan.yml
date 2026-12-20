@@ -27,3 +27,11 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python swing_trade_eod_bot.py
+- name: Save latest alerts to repo
+        run: |
+          if [ -f latest_alerts.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add latest_alerts.json
+            git diff --cached --quiet || (git commit -m "Update latest_alerts.json" && git push)
+          fi
