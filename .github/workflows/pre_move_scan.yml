@@ -1,0 +1,45 @@
+{
+  "name": "Daily ALL-NSE Pre-Move Scan",
+  "on": {
+    "schedule": [
+      {
+        "cron": "47 10 * * 1-5"
+      }
+    ],
+    "workflow_dispatch": {}
+  },
+  "permissions": {
+    "contents": "read"
+  },
+  "jobs": {
+    "pre-move-scan": {
+      "runs-on": "ubuntu-latest",
+      "timeout-minutes": 15,
+      "steps": [
+        {
+          "name": "Checkout repository",
+          "uses": "actions/checkout@v4"
+        },
+        {
+          "name": "Set up Python 3.11",
+          "uses": "actions/setup-python@v5",
+          "with": {
+            "python-version": "3.11"
+          }
+        },
+        {
+          "name": "Install dependencies",
+          "run": "pip install --quiet --upgrade yfinance pandas numpy requests"
+        },
+        {
+          "name": "Run Pre-Move Radar Scanner",
+          "env": {
+            "TELEGRAM_BOT_TOKEN": "${{ secrets.TELEGRAM_BOT_TOKEN }}",
+            "TELEGRAM_CHAT_ID": "${{ secrets.TELEGRAM_CHAT_ID }}"
+          },
+          "run": "python pre_move_eod_bot.py"
+        }
+      ]
+    }
+  }
+}
