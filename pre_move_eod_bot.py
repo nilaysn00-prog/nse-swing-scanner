@@ -3,6 +3,7 @@ import io
 import os
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
@@ -10,52 +11,104 @@ import requests
 import yfinance as yf
 
 # ============================================================
-# CONFIG
+# CONFIG (LARGE + MID CAP ONLY)
 # ============================================================
+LARGEMID_250_URLS = [
+    "https://nsearchives.nseindia.com/content/indices/ind_niftylargemidcap250list.csv",
+    "https://www.niftyindices.com/IndexConstituent/ind_niftylargemidcap250list.csv",
+]
+NIFTY_100_URLS = [
+    "https://nsearchives.nseindia.com/content/indices/ind_nifty100list.csv",
+    "https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv",
+]
+NIFTY_MIDCAP_150_URLS = [
+    "https://nsearchives.nseindia.com/content/indices/ind_niftymidcap150list.csv",
+    "https://www.niftyindices.com/IndexConstituent/ind_niftymidcap150list.csv",
+]
 NSE_EQUITY_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
+
 BATCH_SIZE = 50
-MIN_PRICE = 50.0
-MIN_AVG_TURNOVER_INR = 50_000_000.0  # Rs 5 Cr 20-day avg traded value
-MIN_MARKET_CAP_INR = 5_000_000_000.0  # Rs 500 Cr (checked when Yahoo provides it)
-MAX_RISK_PCT = 5.5
-MAX_FUNDAMENTAL_CHECKS = 25
-TOP_ALERTS = 6
+MIN_PRICE = 30.0
+MIN_AVG_TURNOVER_INR = 100_000_000.0      # Rs 10 Cr 20-day avg traded value
+FALLBACK_MIN_MCAP_INR = 250_000_000_000.0  # Approx Rs 25,000 Cr (only if index CSVs fail)
+MAX_RISK_PCT = 6.5
+MAX_FUNDAMENTAL_CHECKS = 40
+MAX_FUNDAMENTAL_CHECKS_FALLBACK = 80
+TOP_ALERTS = 15
+TELEGRAM_CHUNK_SIZE = 5
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 IST = timezone(timedelta(hours=5, minutes=30))
 
+HTTP_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/csv,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Referer": "https://www.nseindia.com/",
+}
+
 
 # ============================================================
-# DATA FETCHERS
+# DATA FETCHERS (UNIVERSE: LARGE + MID CAP)
 # ============================================================
-def fetch_nse_symbols() -> list[str]:
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-        ),
-        "Accept": "text/csv,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    }
-    resp = requests.get(NSE_EQUITY_URL, headers=headers, timeout=30)
+def _parse_symbol_csv(url: str) -> list[str]:
+    resp = requests.get(url, headers=HTTP_HEADERS, timeout=25)
     resp.raise_for_status()
 
     df = pd.read_csv(io.StringIO(resp.text))
     df.columns = [str(c).strip().upper() for c in df.columns]
 
     if "SYMBOL" not in df.columns:
-        raise ValueError(f"Unexpected EQUITY_L.csv columns: {list(df.columns)}")
+        raise ValueError(f"Unexpected CSV columns from {url}: {list(df.columns)}")
 
     if "SERIES" in df.columns:
         df = df[df["SERIES"].astype(str).str.strip().str.upper() == "EQ"]
 
-    symbols = sorted(
-        {str(s).strip().upper() for s in df["SYMBOL"].dropna().tolist() if str(s).strip()}
-    )
-    return symbols
+    symbols = []
+    for raw in df["SYMBOL"].dropna().tolist():
+        sym = str(raw).strip().upper()
+        if sym and not sym.startswith("DUMMY"):
+            symbols.append(sym)
+    return sorted(set(symbols))
 
 
-def extract_ticker_df(batch_data: pd.DataFrame, ticker: str) -> pd.DataFrame | None:
+def _try_urls(urls: list[str], label: str) -> list[str]:
+    for url in urls:
+        try:
+            syms = _parse_symbol_csv(url)
+            if syms:
+                print(f"Fetched {len(syms)} symbols for {label} from {url}")
+                return syms
+        except Exception as exc:
+            print(f"[{label} fetch warning] {url}: {exc}")
+    return []
+
+
+def fetch_large_midcap_symbols() -> tuple[list[str], str]:
+    # 1) Primary: Official Nifty LargeMidcap 250 constituent list (Large + Mid)
+    lm250 = _try_urls(LARGEMID_250_URLS, "Nifty LargeMidcap 250")
+    if len(lm250) >= 200:
+        return lm250, "NIFTY_LARGEMIDCAP_250"
+
+    # 2) Secondary: Union of Nifty 100 (Large) + Nifty Midcap 150 (Mid)
+    n100 = _try_urls(NIFTY_100_URLS, "Nifty 100")
+    m150 = _try_urls(NIFTY_MIDCAP_150_URLS, "Nifty Midcap 150")
+    combined = sorted(set(n100) | set(m150))
+    if len(combined) >= 200:
+        return combined, "NIFTY_LARGEMIDCAP_250"
+
+    # 3) Last-resort fallback: EQUITY_L.csv + strict ~Rs 25,000 Cr marketCap check
+    print("[Universe warning] Index CSVs unavailable; falling back to EQUITY_L.csv + marketCap filter.")
+    eq_all = _try_urls([NSE_EQUITY_URL], "EQUITY_L Fallback")
+    if not eq_all:
+        raise RuntimeError("Could not fetch NSE symbol list from any source.")
+    return eq_all, "EQUITY_L_FALLBACK"
+
+
+def extract_ticker_df(batch_data: pd.DataFrame, ticker: str, batch_len: int) -> pd.DataFrame | None:
     if batch_data is None or batch_data.empty:
         return None
 
@@ -66,6 +119,8 @@ def extract_ticker_df(batch_data: pd.DataFrame, ticker: str) -> pd.DataFrame | N
                 return None
             df = batch_data[ticker].copy()
         else:
+            if batch_len != 1:
+                return None
             df = batch_data.copy()
     except Exception:
         return None
@@ -89,13 +144,25 @@ def fetch_nifty_returns() -> tuple[float | None, float | None, str]:
             interval="1d",
             auto_adjust=True,
             progress=False,
-            multi_level_index=False,
         )
-        if data is None or data.empty or "Close" not in data.columns:
+        if data is None or data.empty:
             return None, None, "N/A"
-        close = data["Close"].dropna().astype(float)
+
+        if isinstance(data.columns, pd.MultiIndex):
+            if "Close" in data.columns.get_level_values(0):
+                close_part = data["Close"]
+            else:
+                close_part = data.xs("Close", axis=1, level=1)
+            close = close_part.iloc[:, 0] if isinstance(close_part, pd.DataFrame) else close_part
+        else:
+            if "Close" not in data.columns:
+                return None, None, "N/A"
+            close = data["Close"]
+
+        close = close.dropna().astype(float)
         if len(close) < 65:
-            return None, None, str(data.index[-1].date())
+            return None, None, str(close.index[-1].date()) if len(close) else "N/A"
+
         ret_20 = (float(close.iloc[-1]) / float(close.iloc[-21]) - 1.0) * 100.0
         ret_63 = (float(close.iloc[-1]) / float(close.iloc[-64]) - 1.0) * 100.0
         as_of = str(close.index[-1].date())
@@ -129,19 +196,19 @@ def check_pre_move_setup(
     l = float(low.iloc[-1])
     prev_c = float(close.iloc[-2])
 
-    if c < MIN_PRICE or prev_c <= 0 or o <= 0:
+    if any(np.isnan(v) for v in (c, o, h, l, prev_c)) or c < MIN_PRICE or prev_c <= 0 or o <= 0:
         return None
 
-    # Liquidity filter
+    # Liquidity filter (higher floor suited for Large & Mid caps)
     turnover_20 = float((close * vol).rolling(20).mean().iloc[-1])
     if np.isnan(turnover_20) or turnover_20 < MIN_AVG_TURNOVER_INR:
         return None
 
-    # Circuit-lock guard (skip stocks flat High == Low in last 3 sessions)
+    # Circuit-lock guard (skip flat High == Low bars in last 3 sessions)
     if ((high.iloc[-3:] - low.iloc[-3:]).abs() < 1e-6).any():
         return None
 
-    # Stage 2 Trend alignment
+    # Stage 2 trend alignment
     ema20 = float(close.ewm(span=20, adjust=False).mean().iloc[-1])
     ema50 = float(close.ewm(span=50, adjust=False).mean().iloc[-1])
     ema200 = float(close.ewm(span=200, adjust=False).mean().iloc[-1])
@@ -149,12 +216,12 @@ def check_pre_move_setup(
     if not (c > ema50 and ema50 > ema200):
         return None
 
-    # Anti-chasing filter: must NOT have moved big today
+    # Anti-chasing filter: must still be quiet before expansion
     day_chg = (c / prev_c - 1.0) * 100.0
     body_pct = abs(c - o) / o * 100.0
     dist_ema20 = (c / ema20 - 1.0) * 100.0
 
-    if not (-1.5 <= day_chg <= 2.5):
+    if not (-2.0 <= day_chg <= 2.8):
         return None
 
     # Relative Strength vs Nifty 50 (avoid sharp laggards)
@@ -163,10 +230,10 @@ def check_pre_move_setup(
     rs_20 = (ret_20 - nifty_ret_20) if nifty_ret_20 is not None else 0.0
     rs_63 = (ret_63 - nifty_ret_63) if nifty_ret_63 is not None else 0.0
 
-    if nifty_ret_63 is not None and rs_63 < -5.0:
+    if nifty_ret_63 is not None and rs_63 < -8.0:
         return None
 
-    # Volatility Contraction metrics
+    # Volatility contraction metrics
     prev_close = close.shift(1)
     tr = pd.concat(
         [
@@ -212,27 +279,27 @@ def check_pre_move_setup(
     trigger = None
     sl = None
 
-    # Setup A: Tight Pre-Breakout Coil (VCP / Squeeze just under resistance)
+    # Setup A: Pre-Breakout Coil (tight base right under 20-day resistance)
     if (
-        c > ema20
-        and 0.0 <= dist_ema20 <= 5.0
-        and 0.3 <= dist_to_pivot <= 4.5
-        and dist_52w <= 18.0
-        and body_pct <= 2.2
-        and (atr_ratio < 0.80 or is_nr7 or bb_squeeze)
-        and (vol_dry_ratio <= 0.78 or vol_today_ratio <= 0.85)
+        c >= ema20 * 0.985
+        and -1.5 <= dist_ema20 <= 6.0
+        and 0.0 <= dist_to_pivot <= 6.5
+        and dist_52w <= 25.0
+        and body_pct <= 2.8
+        and (atr_ratio < 0.88 or is_nr7 or bb_squeeze)
+        and (vol_dry_ratio <= 0.90 or vol_today_ratio <= 0.95)
     ):
         setup = "PRE-BREAKOUT COIL"
         trigger = round(float(high.iloc[-3:].max()) * 1.002, 2)
         sl = round(float(low.iloc[-5:].min()) * 0.995, 2)
 
     # Setup B: Quiet Demand / EMA20 Liquidity Sweep before expansion
-    elif -2.0 <= dist_ema20 <= 2.5:
+    elif -2.5 <= dist_ema20 <= 3.0:
         recent_low = float(low.iloc[-6:-1].min())
         lower_wick = min(c, o) - l
         body = abs(c - o)
         swept = (l < recent_low) and (c > recent_low)
-        if swept and lower_wick >= max(body * 0.8, 0.01) and vol_today_ratio <= 1.15:
+        if swept and lower_wick >= max(body * 0.7, 0.01) and vol_today_ratio <= 1.25:
             setup = "PRE-MOVE SWEEP"
             trigger = round(h * 1.002, 2)
             sl = round(l * 0.995, 2)
@@ -247,30 +314,28 @@ def check_pre_move_setup(
     target_1 = round(trigger + 2.0 * (trigger - sl), 2)
     target_2 = round(trigger + 3.0 * (trigger - sl), 2)
 
-    # Build human-readable contraction tags
     tags = []
     if is_nr7:
         tags.append("NR7")
     if bb_squeeze:
         tags.append("BB-Sqz")
-    if atr_ratio < 0.80:
+    if atr_ratio < 0.85:
         tags.append("ATR-Tight")
-    if vol_dry_ratio <= 0.78:
+    if vol_dry_ratio <= 0.85:
         tags.append("Vol-Dry")
     if rs_20 > 0:
         tags.append("RS+")
 
-    # Pre-Move Score (tighter, quieter, stronger RS -> higher score)
     score = 0.0
     score += max(0.0, (1.0 - atr_ratio) * 50.0)
     score += max(0.0, (1.0 - vol_dry_ratio) * 35.0)
     score += 20.0 if is_nr7 else 0.0
     score += 20.0 if bb_squeeze else 0.0
-    score += max(0.0, (MAX_RISK_PCT - risk_pct) * 6.0)
+    score += max(0.0, (MAX_RISK_PCT - risk_pct) * 5.0)
     score += min(20.0, max(0.0, rs_20 * 1.5))
     score += min(15.0, max(0.0, rs_63 * 0.6))
     if setup == "PRE-BREAKOUT COIL":
-        score += max(0.0, (4.5 - dist_to_pivot) * 5.0)
+        score += max(0.0, (6.5 - dist_to_pivot) * 4.0)
 
     return {
         "symbol": symbol,
@@ -294,10 +359,15 @@ def check_pre_move_setup(
 
 
 # ============================================================
-# FUNDAMENTAL SAFETY FILTER (ONLY ON TOP MATCHES)
+# FUNDAMENTAL SAFETY FILTER
 # ============================================================
-def apply_fundamental_filter(candidates: list[dict]) -> list[dict]:
-    shortlist = sorted(candidates, key=lambda x: x["score"], reverse=True)[:MAX_FUNDAMENTAL_CHECKS]
+def apply_fundamental_filter(candidates: list[dict], universe_mode: str) -> list[dict]:
+    limit = (
+        MAX_FUNDAMENTAL_CHECKS_FALLBACK
+        if universe_mode == "EQUITY_L_FALLBACK"
+        else MAX_FUNDAMENTAL_CHECKS
+    )
+    shortlist = sorted(candidates, key=lambda x: x["score"], reverse=True)[:limit]
     passed = []
 
     for item in shortlist:
@@ -308,21 +378,31 @@ def apply_fundamental_filter(candidates: list[dict]) -> list[dict]:
             ocf = info.get("operatingCashflow")
             dte = info.get("debtToEquity")
             rev_g = info.get("revenueGrowth")
+            sector = str(info.get("sector") or "")
 
-            if mcap is not None and mcap < MIN_MARKET_CAP_INR:
-                continue
-            if ocf is not None and ocf < 0:
+            # Strict small-cap block when running on EQUITY_L fallback
+            if universe_mode == "EQUITY_L_FALLBACK":
+                if mcap is None or mcap < FALLBACK_MIN_MCAP_INR:
+                    print(f"[Filtered MCap] {sym}: mcap={mcap}")
+                    continue
+
+            # Skip negative OCF for non-financial firms (banks/NBFCs handle OCF differently)
+            if ocf is not None and ocf < 0 and sector != "Financial Services":
+                print(f"[Filtered OCF] {sym}: ocf={ocf}")
                 continue
 
             if mcap is not None:
                 item["mcap_tag"] = f"Rs {mcap / 1e7:,.0f} Cr"
             if ocf is not None:
-                item["ocf_tag"] = f"+Rs {ocf / 1e7:,.0f} Cr"
+                sign = "+Rs" if ocf >= 0 else "-Rs"
+                item["ocf_tag"] = f"{sign} {abs(ocf) / 1e7:,.0f} Cr"
+            elif sector == "Financial Services":
+                item["ocf_tag"] = "Fin/NBFC"
 
             bonus = 0.0
             if ocf is not None and ocf > 0:
                 bonus += 10.0
-            if dte is not None and 0 <= dte <= 100:  # Yahoo D/E is in %
+            if sector != "Financial Services" and dte is not None and 0 <= dte <= 100:
                 bonus += 8.0
             if rev_g is not None and rev_g > 0:
                 bonus += 8.0
@@ -330,8 +410,9 @@ def apply_fundamental_filter(candidates: list[dict]) -> list[dict]:
             item["score"] = round(item["score"] + bonus, 1)
             passed.append(item)
         except Exception as exc:
-            print(f"[Fundamental skip warning] {sym}: {exc}")
-            passed.append(item)
+            print(f"[Fundamental warning] {sym}: {exc}")
+            if universe_mode != "EQUITY_L_FALLBACK":
+                passed.append(item)
 
         time.sleep(0.15)
 
@@ -340,7 +421,7 @@ def apply_fundamental_filter(candidates: list[dict]) -> list[dict]:
 
 
 # ============================================================
-# TELEGRAM ALERT
+# TELEGRAM ALERT (MULTI-PART SAFE)
 # ============================================================
 def send_telegram_message(text: str) -> None:
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
@@ -364,46 +445,71 @@ def send_telegram_message(text: str) -> None:
         print(f"[Telegram Error] {exc}")
 
 
-def format_alert(
+def send_all_alerts(
     picks: list[dict],
     total_scanned: int,
     raw_matches: int,
+    universe_mode: str,
     as_of: str,
     elapsed_s: int,
-) -> str:
+) -> None:
     now_ist = datetime.now(IST).strftime("%d %b %Y, %I:%M %p IST")
+    showing = min(len(picks), TOP_ALERTS)
+    uni_label = (
+        "Large + Mid Cap (Nifty LM250)"
+        if universe_mode == "NIFTY_LARGEMIDCAP_250"
+        else "Large + Mid Cap (Fallback >= ~Rs 25,000 Cr)"
+    )
     header = (
-        f"<b>PRE-MOVE RADAR (ALL-NSE)</b>\n"
+        f"<b>PRE-MOVE RADAR ({html.escape(uni_label)})</b>\n"
         f"Data: {html.escape(as_of)} | Run: {html.escape(now_ist)}\n"
-        f"Scanned: {total_scanned} EQ | Matches: {raw_matches} | Time: {elapsed_s}s\n"
+        f"Scanned: {total_scanned} | Raw Matches: {raw_matches} | Showing: {showing} | Time: {elapsed_s}s\n"
         f"<i>Rule: Place GTT / Buy-Above trigger (avoid blind market buy).</i>\n"
     )
 
     if not picks:
-        return (
-            header
-            + "\nAj kono tight pre-move setup (coil/sweep + silent volume) match hoyni."
+        send_telegram_message(
+            header + "\nAj kono Large/Mid cap tight pre-move setup (coil/sweep) match hoyni."
+        )
+        return
+
+    selected = picks[:TOP_ALERTS]
+    total_parts = (len(selected) + TELEGRAM_CHUNK_SIZE - 1) // TELEGRAM_CHUNK_SIZE
+
+    for part_idx in range(total_parts):
+        start_i = part_idx * TELEGRAM_CHUNK_SIZE
+        chunk = selected[start_i : start_i + TELEGRAM_CHUNK_SIZE]
+        lines = (
+            [header]
+            if part_idx == 0
+            else [f"<b>PRE-MOVE RADAR — Large/Mid Cap (Part {part_idx + 1}/{total_parts})</b>\n"]
         )
 
-    lines = [header]
-    for idx, p in enumerate(picks[:TOP_ALERTS], start=1):
-        sym = html.escape(p["symbol"])
-        setup = html.escape(p["setup"])
-        tags = html.escape(p["tags"])
-        tv_link = f"https://www.tradingview.com/chart/?symbol=NSE:{p['symbol']}"
-        block = (
-            f"\n<b>{idx}. {sym}</b> — Score: <b>{p['score']}</b>\n"
-            f"Setup: {setup} ({tags})\n"
-            f"CMP: Rs {p['close']} ({p['day_chg']:+.2f}%) | RS20: {p['rs_20']:+.1f}%\n"
-            f"Buy Above: <b>Rs {p['buy_above']}</b> | SL: Rs {p['sl']} (Risk {p['risk_pct']}%)\n"
-            f"Targets: Rs {p['target_1']} (2R) / Rs {p['target_2']} (3R)\n"
-            f"ATR Ratio: {p['atr_ratio']} | Vol Dry: {p['vol_dry']}x | MCap: {html.escape(p['mcap_tag'])} | OCF: {html.escape(p['ocf_tag'])}\n"
-            f"Chart: {tv_link}"
-        )
-        lines.append(block)
+        for offset, p in enumerate(chunk):
+            rank = start_i + offset + 1
+            sym = html.escape(p["symbol"])
+            setup = html.escape(p["setup"])
+            tags = html.escape(p["tags"])
+            tv_sym = quote(f"NSE:{p['symbol']}", safe=":")
+            tv_link = f"https://www.tradingview.com/chart/?symbol={tv_sym}"
+            lines.append(
+                f"\n<b>{rank}. {sym}</b> — Score: <b>{p['score']}</b>\n"
+                f"Setup: {setup} ({tags})\n"
+                f"CMP: Rs {p['close']} ({p['day_chg']:+.2f}%) | RS20: {p['rs_20']:+.1f}%\n"
+                f"Buy Above: <b>Rs {p['buy_above']}</b> | SL: Rs {p['sl']} (Risk {p['risk_pct']}%)\n"
+                f"Targets: Rs {p['target_1']} (2R) / Rs {p['target_2']} (3R)\n"
+                f"ATR Ratio: {p['atr_ratio']} | Vol Dry: {p['vol_dry']}x | MCap: {html.escape(p['mcap_tag'])} | OCF: {html.escape(p['ocf_tag'])}\n"
+                f"Chart: {tv_link}"
+            )
 
-    lines.append("\n<i>Rule-based watchlist alert only — verify chart & position sizing before entry.</i>")
-    return "\n".join(lines)[:4000]
+        if part_idx == total_parts - 1:
+            lines.append(
+                "\n<i>Rule-based watchlist alert only — verify chart & position sizing before entry.</i>"
+            )
+
+        send_telegram_message("\n".join(lines))
+        if part_idx < total_parts - 1:
+            time.sleep(1.2)
 
 
 # ============================================================
@@ -411,9 +517,9 @@ def format_alert(
 # ============================================================
 def main() -> None:
     start = time.time()
-    print("Fetching NSE EQ symbol list...")
-    symbols = fetch_nse_symbols()
-    print(f"Loaded {len(symbols)} NSE EQ symbols.")
+    print("Fetching Large + Mid Cap NSE symbol list...")
+    symbols, universe_mode = fetch_large_midcap_symbols()
+    print(f"Loaded {len(symbols)} Large+Mid cap symbols (mode: {universe_mode}).")
 
     nifty_ret_20, nifty_ret_63, nifty_as_of = fetch_nifty_returns()
     print(f"Nifty 50 as of {nifty_as_of} -> 20D: {nifty_ret_20}% | 63D: {nifty_ret_63}%")
@@ -435,7 +541,7 @@ def main() -> None:
                 progress=False,
             )
             for sym, tkr in zip(batch, tickers):
-                df = extract_ticker_df(data, tkr)
+                df = extract_ticker_df(data, tkr, len(batch))
                 hit = check_pre_move_setup(sym, df, nifty_ret_20, nifty_ret_63)
                 if hit is not None:
                     matches.append(hit)
@@ -447,23 +553,23 @@ def main() -> None:
         time.sleep(0.4)
 
     print(f"\nTechnical scan finished. Raw pre-move matches: {len(matches)}")
-    final_picks = apply_fundamental_filter(matches) if matches else []
+    final_picks = apply_fundamental_filter(matches, universe_mode) if matches else []
     elapsed = int(time.time() - start)
 
     if final_picks:
         top = final_picks[0]
         print(f"#1 PRE-MOVE PICK: {top['symbol']} ({top['setup']}, Score: {top['score']})")
     else:
-        print("No stocks passed all pre-move + fundamental filters today.")
+        print("No Large/Mid cap stocks passed all pre-move + fundamental filters today.")
 
-    msg = format_alert(
+    send_all_alerts(
         picks=final_picks,
         total_scanned=len(symbols),
         raw_matches=len(matches),
+        universe_mode=universe_mode,
         as_of=nifty_as_of,
         elapsed_s=elapsed,
     )
-    send_telegram_message(msg)
     print(f"Done in {elapsed}s!")
 
 
