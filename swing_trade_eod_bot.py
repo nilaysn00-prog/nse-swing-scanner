@@ -1,4 +1,5 @@
 import io
+import json
 import os
 from datetime import datetime, timedelta, timezone
 import numpy as np
@@ -11,8 +12,10 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
 IST = timezone(timedelta(hours=5, minutes=30))
-TOP_PICKS_LIMIT = 5
+TOP_PICKS_LIMIT = 15       # Top 15 Mid + Large Cap stocks
+CHUNK_SIZE = 5             # Telegram limit bachate 5-ta kore message split hobe
 BATCH_SIZE = 100
+MIN_MARKET_CAP_CR = 5000   # ₹5,000 Cr+ (Mid-Cap & Large-Cap only)
 
 
 def get_ist_now() -> datetime:
@@ -36,6 +39,15 @@ def send_telegram_message(text: str):
             print(f"Telegram API error: {resp.text}")
     except Exception as e:
         print(f"Telegram send failed: {e}")
+
+
+def save_latest_alerts(symbols: list[str], out_file: str = "latest_alerts.json") -> None:
+    payload = {
+        "date": get_ist_now().strftime("%Y-%m-%d"),
+        "symbols": sorted(set(s.replace(".NS", "").upper().strip() for s in symbols if s)),
+    }
+    with open(out_file, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
 
 
 def fetch_all_nse_symbols() -> list[str]:
@@ -88,19 +100,30 @@ def get_nifty_return_20d() -> float:
     return 0.0
 
 
-def check_stage2_ocf(symbol: str) -> bool:
-    """Stage 2 Fundamental Check: Operating Cash Flow (OCF) positive kina check kore."""
+def check_stage2_fundamentals(symbol: str) -> tuple[bool, bool, float]:
+    """Stage 2 Check: Mid/Large-Cap (Market Cap >= ₹5,000 Cr) + Positive OCF."""
+    is_mid_large = True
+    ocf_positive = True
+    mcap_cr = 0.0
     try:
         ticker = yf.Ticker(f"{symbol}.NS")
+        info = ticker.fast_info
+        mcap = getattr(info, "market_cap", None)
+        if mcap:
+            mcap_cr = float(mcap) / 1e7
+            if mcap_cr < MIN_MARKET_CAP_CR:
+                is_mid_large = False
+
         cf = ticker.cashflow
         if cf is not None and not cf.empty:
             for row_name in ["Operating Cash Flow", "Total Cash From Operating Activities"]:
                 if row_name in cf.index:
                     val = cf.loc[row_name].dropna().iloc[0]
-                    return bool(val > 0)
+                    ocf_positive = bool(val > 0)
+                    break
     except Exception:
         pass
-    return True  # Data unavailable hole benefit of doubt
+    return is_mid_large, ocf_positive, mcap_cr
 
 
 def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict | None:
@@ -118,18 +141,18 @@ def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict |
     low = float(df["Low"].iloc[-1])
     vol = float(df["Volume"].iloc[-1])
 
-    # 1. Price & Liquidity Filter (Min ₹50 & Min ₹10 Cr daily turnover)
-    if close < 50 or close > 15000:
+    # 1. Price & Liquidity Filter (Min ₹100 & Min ₹20 Cr daily turnover)
+    if close < 100 or close > 15000:
         return None
     turnover_cr = (close * vol) / 1e7
-    if turnover_cr < 10.0:
+    if turnover_cr < 20.0:
         return None
 
-    # 2. Circuit / Over-extended Filter
+    # 2. Anti-Chasing Filter (0% to 4.5% daily move — already spiked stocks skip)
     day_chg_pct = ((close - prev_close) / prev_close) * 100
-    if day_chg_pct < 1.0 or day_chg_pct > 12.0:
+    if day_chg_pct < 0.0 or day_chg_pct > 4.5:
         return None
-    if high == low:  # Upper circuit locked
+    if high == low:
         return None
 
     # 3. Moving Averages & Indicators
@@ -149,14 +172,14 @@ def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict |
 
     vol_ratio = vol / avg_vol20
 
-    # 4. Trend & Anti-Chasing Filter
+    # 4. Trend & Tight Anti-Chasing Filter
     if not (close > e20 and e20 > e50):
         return None
-    if close > e20 + (2.5 * atr):  # Too extended from 20 EMA
+    if close > e20 + (1.8 * atr):  # Tighter EMA distance (no chasing)
         return None
-    if not (55 <= rsi <= 75):
+    if not (50 <= rsi <= 63):      # Fresh momentum sweet spot (not overbought)
         return None
-    if vol_ratio < 1.5:
+    if vol_ratio < 1.0:
         return None
 
     # 5. Relative Strength vs Nifty 50 (20-day)
@@ -165,42 +188,46 @@ def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict |
     if rs_score < 2.0:
         return None
 
-    # 6. Setup Classification
+    # 6. Pre-Breakout & Pullback Setup Classification
     prev_20_high = float(df["High"].iloc[-21:-1].max())
     prev_10_low = float(df["Low"].iloc[-11:-1].min())
+    dist_to_20h_pct = ((prev_20_high - close) / prev_20_high) * 100
 
     setup = None
     score = 50.0
 
-    if close > prev_20_high and vol_ratio >= 2.0:
-        setup = "Breakout + Volume"
-        score += 20
+    if 0.0 <= dist_to_20h_pct <= 3.0 and close >= open_p and vol_ratio >= 1.0:
+        setup = "Pre-Breakout Tight Base"
+        score += 25
     elif low <= e20 * 1.015 and close > e20 and close > open_p:
         setup = "20 EMA Pullback Bounce"
-        score += 18
+        score += 22
     elif low < prev_10_low and close > prev_10_low and close > open_p:
         setup = "SMC Liquidity Sweep"
-        score += 22
+        score += 23
+    elif close > prev_20_high and vol_ratio >= 1.5:
+        setup = "Fresh Breakout (Controlled)"
+        score += 20
     else:
         return None
 
     # Scoring Bonuses (Max 100 -> 10.0 Rating)
-    if vol_ratio >= 3.0:
+    if 1.3 <= vol_ratio <= 3.5:
+        score += 8
+    elif vol_ratio > 3.5:
+        score += 5
+    if rs_score >= 8.0:
         score += 10
-    elif vol_ratio >= 2.0:
-        score += 6
-    if rs_score >= 10.0:
-        score += 10
-    elif rs_score >= 5.0:
+    elif rs_score >= 4.0:
         score += 6
     if turnover_cr >= 50.0:
         score += 5
-    if 60 <= rsi <= 70:
+    if 54 <= rsi <= 61:
         score += 5
 
     # Risk Management Levels
     buy_above = round(high * 1.002, 2)
-    sl = round(max(low - (0.5 * atr), buy_above * 0.93), 2)
+    sl = round(max(low - (0.5 * atr), buy_above * 0.94), 2)
     risk = max(buy_above - sl, 1.0)
     target_1_2 = round(buy_above + (2.0 * risk), 2)
 
@@ -220,48 +247,67 @@ def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict |
     }
 
 
-def build_telegram_watchlist(picks: list[dict], total_scanned: int, total_matched: int) -> str:
+def send_telegram_watchlist(picks: list[dict], total_scanned: int, total_matched: int):
     today_str = get_ist_now().strftime("%d %b %Y (%a)")
 
     if not picks:
-        return (
-            f"📅 <b>ALL-NSE Swing Scan – {today_str}</b>\n"
+        msg = (
+            f"📅 <b>PRE-BREAKOUT SWING SCAN – {today_str}</b>\n"
             f"🔎 Scanned: <b>{total_scanned} NSE Stocks</b>\n"
             f"━━━━━━━━━━━━━━━━━━\n"
-            f"No A+ high-probability bullish swing setups qualified today.\n"
+            f"No A+ Mid/Large-Cap pre-breakout setups qualified today.\n"
             f"<i>Discipline Tip: Protecting capital on slow days is also an edge!</i>"
         )
+        send_telegram_message(msg)
+        return
 
-    lines = [
-        f"🏆 <b>BEST BULLISH SWING STOCKS (ALL NSE v2.0)</b>",
-        f"📅 Date: <b>{today_str}</b> | Scanned: <b>{total_scanned}</b> | Matched: <b>{total_matched}</b>",
-        f"━━━━━━━━━━━━━━━━━━",
-    ]
+    total_parts = (len(picks) + CHUNK_SIZE - 1) // CHUNK_SIZE
 
-    for idx, p in enumerate(picks, start=1):
-        tv_url = f"https://www.tradingview.com/chart/?symbol=NSE%3A{p['symbol']}"
-        rank_badge = "👑 #1 BEST PICK" if idx == 1 else f"#{idx}"
-        rating = round(min(max(p["score"] / 10.0, 1.0), 10.0), 1)
-        ocf_status = "Positive ✅" if p.get("ocf_positive", True) else "Negative ⚠️"
+    for part_idx in range(total_parts):
+        start = part_idx * CHUNK_SIZE
+        chunk = picks[start : start + CHUNK_SIZE]
 
-        lines.append(
-            f"\n<b>{rank_badge} | <a href='{tv_url}'>{p['symbol']}</a></b> — ₹{p['close']:.2f} (+{p['day_chg_pct']:.2f}%)\n"
-            f"⭐ <b>Rating:</b> {rating}/10 | 💵 <b>OCF:</b> {ocf_status}\n"
-            f"🎯 <b>Setup:</b> {p['setup']}\n"
-            f"📊 <b>RS vs Nifty:</b> {p['rs_score']:+.1f}% | 🔥 <b>Vol:</b> {p['vol_ratio']:.1f}x | <b>RSI:</b> {p['rsi']:.1f}\n"
-            f"🟢 <b>Buy Above:</b> ₹{p['buy_above']:.2f}\n"
-            f"🛑 <b>SL:</b> ₹{p['sl']:.2f} | 🏆 <b>1:2 Target:</b> ₹{p['target']:.2f}"
-        )
+        if part_idx == 0:
+            lines = [
+                f"🏆 <b>TOP {len(picks)} PRE-BREAKOUT SWING PICKS (MID &amp; LARGE CAP)</b>",
+                f"📅 Date: <b>{today_str}</b> | Scanned: <b>{total_scanned}</b> | Matched: <b>{total_matched}</b>",
+                f"📄 Part <b>1/{total_parts}</b>",
+                f"━━━━━━━━━━━━━━━━━━",
+            ]
+        else:
+            lines = [
+                f"🏆 <b>PRE-BREAKOUT SWING PICKS (Part {part_idx + 1}/{total_parts})</b>",
+                f"━━━━━━━━━━━━━━━━━━",
+            ]
 
-    lines.append(
-        "\n━━━━━━━━━━━━━━━━━━\n"
-        "⚠️ <i>Enter ONLY after 9:30 AM if price crosses 'Buy Above' with healthy NIFTY 50 trend. Log in TradePulse!</i>"
-    )
-    return "\n".join(lines)
+        for offset, p in enumerate(chunk):
+            rank = start + offset + 1
+            tv_url = f"https://www.tradingview.com/chart/?symbol=NSE%3A{p['symbol']}"
+            rank_badge = "👑 #1 BEST PICK" if rank == 1 else f"#{rank}"
+            rating = round(min(max(p["score"] / 10.0, 1.0), 10.0), 1)
+            ocf_status = "Positive ✅" if p.get("ocf_positive", True) else "Negative ⚠️"
+            cap_tag = "Large" if p.get("mcap_cr", 0) >= 20000 else "Mid"
+
+            lines.append(
+                f"\n<b>{rank_badge} | <a href='{tv_url}'>{p['symbol']}</a></b> ({cap_tag}) — ₹{p['close']:.2f} (+{p['day_chg_pct']:.2f}%)\n"
+                f"⭐ <b>Rating:</b> {rating}/10 | 💵 <b>OCF:</b> {ocf_status}\n"
+                f"🎯 <b>Setup:</b> {p['setup']}\n"
+                f"📊 <b>RS vs Nifty:</b> {p['rs_score']:+.1f}% | 🔥 <b>Vol:</b> {p['vol_ratio']:.1f}x | <b>RSI:</b> {p['rsi']:.1f}\n"
+                f"🟢 <b>Buy Above:</b> ₹{p['buy_above']:.2f}\n"
+                f"🛑 <b>SL:</b> ₹{p['sl']:.2f} | 🏆 <b>1:2 Target:</b> ₹{p['target']:.2f}"
+            )
+
+        if part_idx == total_parts - 1:
+            lines.append(
+                "\n━━━━━━━━━━━━━━━━━━\n"
+                "⚠️ <i>Enter ONLY after 9:30 AM if price crosses 'Buy Above' with healthy NIFTY 50 trend. Log in TradePulse!</i>"
+            )
+
+        send_telegram_message("\n".join(lines))
 
 
 def run_eod_swing_scan():
-    print("Starting ALL-NSE Swing Scan v2.0...")
+    print("Starting ALL-NSE Pre-Breakout Swing Scan (Top 15 Mid & Large Cap)...")
     symbols = fetch_all_nse_symbols()
     nifty_ret_20d = get_nifty_return_20d()
     print(f"Total NSE symbols: {len(symbols)} | Nifty 20D Return: {nifty_ret_20d:.2f}%")
@@ -294,34 +340,26 @@ def run_eod_swing_scan():
         except Exception as e:
             print(f"Batch {i} error: {e}")
 
-    # Score onujayi sort kore Top picks-e Stage 2 OCF check
+    # Score onujayi sort kore Stage 2 (Mid/Large-Cap + OCF) check
     candidates.sort(key=lambda x: x["score"], reverse=True)
     top_picks = []
-    for c in candidates[: TOP_PICKS_LIMIT * 2]:
-        c["ocf_positive"] = check_stage2_ocf(c["symbol"])
-        if c["ocf_positive"]:
+    for c in candidates[: TOP_PICKS_LIMIT * 4]:
+        is_mid_large, ocf_pos, mcap_cr = check_stage2_fundamentals(c["symbol"])
+        if not is_mid_large:
+            continue  # Small-cap skip
+        c["ocf_positive"] = ocf_pos
+        c["mcap_cr"] = mcap_cr
+        if ocf_pos:
             c["score"] = min(c["score"] + 3.0, 100.0)
         top_picks.append(c)
         if len(top_picks) >= TOP_PICKS_LIMIT:
             break
 
     top_picks.sort(key=lambda x: x["score"], reverse=True)
-    msg = build_telegram_watchlist(top_picks, total_scanned, len(candidates))
-    send_telegram_message(msg)
-    print(f"Scan complete! Scanned: {total_scanned}, Matched: {len(candidates)}")
+    save_latest_alerts([p["symbol"] for p in top_picks])
+    send_telegram_watchlist(top_picks, total_scanned, len(candidates))
+    print(f"Scan complete! Scanned: {total_scanned}, Matched: {len(candidates)}, Final Picks: {len(top_picks)}")
 
 
 if __name__ == "__main__":
     run_eod_swing_scan()
-
-import json
-from datetime import datetime, timezone, timedelta
-
-def save_latest_alerts(symbols: list[str], out_file: str = "latest_alerts.json") -> None:
-    ist = timezone(timedelta(hours=5, minutes=30))
-    payload = {
-        "date": datetime.now(ist).strftime("%Y-%m-%d"),
-        "symbols": sorted(set(s.replace(".NS", "").upper().strip() for s in symbols if s)),
-    }
-    with open(out_file, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
