@@ -1,7 +1,11 @@
+import html
 import io
 import json
 import os
+import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote
+
 import numpy as np
 import pandas as pd
 import requests
@@ -12,10 +16,12 @@ TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
 IST = timezone(timedelta(hours=5, minutes=30))
-TOP_PICKS_LIMIT = 15       # Top 15 Mid + Large Cap stocks
-CHUNK_SIZE = 5             # Telegram limit bachate 5-ta kore message split hobe
+TOP_PICKS_LIMIT = 15          # Top 15 Mid + Large Cap stocks
+CHUNK_SIZE = 5                # Telegram 4096-char limit bachate 5-ta kore split
 BATCH_SIZE = 100
-MIN_MARKET_CAP_CR = 5000   # ₹5,000 Cr+ (Mid-Cap & Large-Cap only)
+MIN_MARKET_CAP_CR = 5000      # ₹5,000 Cr+ (small-cap bad dite; chaile barate paren)
+LARGE_CAP_CR = 20000          # Tagging threshold (Large vs Mid)
+MAX_FUNDAMENTAL_CHECKS = 150  # Top candidates-er moddhe max koto gulo check hobe
 
 
 def get_ist_now() -> datetime:
@@ -36,18 +42,20 @@ def send_telegram_message(text: str):
     try:
         resp = requests.post(url, json=payload, timeout=15)
         if resp.status_code != 200:
-            print(f"Telegram API error: {resp.text}")
+            print(f"Telegram API error ({resp.status_code}): {resp.text}")
     except Exception as e:
         print(f"Telegram send failed: {e}")
 
 
 def save_latest_alerts(symbols: list[str], out_file: str = "latest_alerts.json") -> None:
+    clean_symbols = sorted(set(s.replace(".NS", "").upper().strip() for s in symbols if s))
     payload = {
         "date": get_ist_now().strftime("%Y-%m-%d"),
-        "symbols": sorted(set(s.replace(".NS", "").upper().strip() for s in symbols if s)),
+        "symbols": clean_symbols,
     }
     with open(out_file, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
+    print(f"Saved {out_file} with {len(clean_symbols)} symbols: {clean_symbols}")
 
 
 def fetch_all_nse_symbols() -> list[str]:
@@ -64,7 +72,7 @@ def fetch_all_nse_symbols() -> list[str]:
         symbols = df["SYMBOL"].dropna().str.strip().unique().tolist()
         return [s for s in symbols if s.isalnum() or "-" in s or "&" in s]
     except Exception as e:
-        print(f"NSE CSV fetch failed ({e}), using fallback Nifty 50 list.")
+        print(f"NSE CSV fetch failed ({e}), using fallback Nifty list.")
         return [
             "RELIANCE", "TCS", "HDFCBANK", "ICICIBANK", "INFY", "SBIN", "BHARTIARTL",
             "ITC", "LTIM", "LT", "AXISBANK", "KOTAKBANK", "BAJFINANCE", "MARUTI",
@@ -90,47 +98,68 @@ def compute_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
 
 def get_nifty_return_20d() -> float:
     try:
-        nifty = yf.download("^NSEI", period="3mo", interval="1d", progress=False)
+        nifty = yf.download("^NSEI", period="3mo", interval="1d", auto_adjust=True, progress=False)
         if isinstance(nifty.columns, pd.MultiIndex):
             nifty.columns = nifty.columns.get_level_values(0)
-        if len(nifty) >= 21:
+        nifty = nifty.dropna(subset=["Close"]).sort_index()
+        if len(nifty) >= 21 and float(nifty["Close"].iloc[-21]) > 0:
             return float((nifty["Close"].iloc[-1] / nifty["Close"].iloc[-21] - 1) * 100)
     except Exception as e:
         print(f"Nifty fetch error: {e}")
     return 0.0
 
 
-def check_stage2_fundamentals(symbol: str) -> tuple[bool, bool, float]:
-    """Stage 2 Check: Mid/Large-Cap (Market Cap >= ₹5,000 Cr) + Positive OCF."""
-    is_mid_large = True
-    ocf_positive = True
-    mcap_cr = 0.0
+def check_stage2_fundamentals(
+    symbol: str, turnover_cr: float
+) -> tuple[bool, bool | None, float | None]:
+    """Stage 2 Check: Market Cap >= MIN_MARKET_CAP_CR + Operating Cash Flow (OCF)."""
+    mcap_cr: float | None = None
+    ocf_positive: bool | None = None
     try:
         ticker = yf.Ticker(f"{symbol}.NS")
-        info = ticker.fast_info
-        mcap = getattr(info, "market_cap", None)
-        if mcap:
+
+        # 1. Age Market Cap check (fast_info -> info fallback)
+        try:
+            mcap = getattr(ticker.fast_info, "market_cap", None)
+        except Exception:
+            mcap = None
+
+        if not mcap:
+            try:
+                mcap = (ticker.info or {}).get("marketCap")
+            except Exception:
+                mcap = None
+
+        if mcap and mcap > 0:
             mcap_cr = float(mcap) / 1e7
             if mcap_cr < MIN_MARKET_CAP_CR:
-                is_mid_large = False
+                return False, None, mcap_cr  # Small-cap hole cashflow call skip korbe
+        elif turnover_cr < 50.0:
+            # Market cap data na pele low-turnover stock skip (small-cap risk komate)
+            return False, None, None
 
+        # 2. Qualified stock-er jonno OCF check
         cf = ticker.cashflow
         if cf is not None and not cf.empty:
             for row_name in ["Operating Cash Flow", "Total Cash From Operating Activities"]:
                 if row_name in cf.index:
-                    val = cf.loc[row_name].dropna().iloc[0]
-                    ocf_positive = bool(val > 0)
-                    break
-    except Exception:
-        pass
-    return is_mid_large, ocf_positive, mcap_cr
+                    vals = cf.loc[row_name].dropna()
+                    if not vals.empty:
+                        ocf_positive = bool(vals.iloc[0] > 0)
+                        break
+    except Exception as e:
+        print(f"Fundamental check failed for {symbol}: {e}")
+        if mcap_cr is None and turnover_cr < 50.0:
+            return False, None, None
+
+    return True, ocf_positive, mcap_cr
 
 
 def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict | None:
     if df is None or len(df) < 65:
         return None
 
-    df = df.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).copy()
+    df = df.dropna(subset=["Open", "High", "Low", "Close", "Volume"]).sort_index().copy()
     if len(df) < 65:
         return None
 
@@ -140,6 +169,10 @@ def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict |
     high = float(df["High"].iloc[-1])
     low = float(df["Low"].iloc[-1])
     vol = float(df["Volume"].iloc[-1])
+    close_20d_ago = float(df["Close"].iloc[-21])
+
+    if prev_close <= 0 or close_20d_ago <= 0:
+        return None
 
     # 1. Price & Liquidity Filter (Min ₹100 & Min ₹20 Cr daily turnover)
     if close < 100 or close > 15000:
@@ -183,7 +216,7 @@ def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict |
         return None
 
     # 5. Relative Strength vs Nifty 50 (20-day)
-    stock_ret_20d = float((close / df["Close"].iloc[-21] - 1) * 100)
+    stock_ret_20d = float((close / close_20d_ago - 1) * 100)
     rs_score = stock_ret_20d - nifty_ret_20d
     if rs_score < 2.0:
         return None
@@ -191,6 +224,8 @@ def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict |
     # 6. Pre-Breakout & Pullback Setup Classification
     prev_20_high = float(df["High"].iloc[-21:-1].max())
     prev_10_low = float(df["Low"].iloc[-11:-1].min())
+    if prev_20_high <= 0:
+        return None
     dist_to_20h_pct = ((prev_20_high - close) / prev_20_high) * 100
 
     setup = None
@@ -282,14 +317,29 @@ def send_telegram_watchlist(picks: list[dict], total_scanned: int, total_matched
 
         for offset, p in enumerate(chunk):
             rank = start + offset + 1
-            tv_url = f"https://www.tradingview.com/chart/?symbol=NSE%3A{p['symbol']}"
+            safe_symbol = html.escape(p["symbol"])
+            tv_url = f"https://www.tradingview.com/chart/?symbol=NSE%3A{quote(p['symbol'], safe='')}"
             rank_badge = "👑 #1 BEST PICK" if rank == 1 else f"#{rank}"
             rating = round(min(max(p["score"] / 10.0, 1.0), 10.0), 1)
-            ocf_status = "Positive ✅" if p.get("ocf_positive", True) else "Negative ⚠️"
-            cap_tag = "Large" if p.get("mcap_cr", 0) >= 20000 else "Mid"
+
+            ocf_val = p.get("ocf_positive")
+            if ocf_val is True:
+                ocf_status = "Positive ✅"
+            elif ocf_val is False:
+                ocf_status = "Negative ⚠️"
+            else:
+                ocf_status = "N/A"
+
+            mcap_cr = p.get("mcap_cr")
+            if mcap_cr is None:
+                cap_tag = "Cap N/A"
+            elif mcap_cr >= LARGE_CAP_CR:
+                cap_tag = "Large"
+            else:
+                cap_tag = "Mid"
 
             lines.append(
-                f"\n<b>{rank_badge} | <a href='{tv_url}'>{p['symbol']}</a></b> ({cap_tag}) — ₹{p['close']:.2f} (+{p['day_chg_pct']:.2f}%)\n"
+                f"\n<b>{rank_badge} | <a href='{tv_url}'>{safe_symbol}</a></b> ({cap_tag}) — ₹{p['close']:.2f} (+{p['day_chg_pct']:.2f}%)\n"
                 f"⭐ <b>Rating:</b> {rating}/10 | 💵 <b>OCF:</b> {ocf_status}\n"
                 f"🎯 <b>Setup:</b> {p['setup']}\n"
                 f"📊 <b>RS vs Nifty:</b> {p['rs_score']:+.1f}% | 🔥 <b>Vol:</b> {p['vol_ratio']:.1f}x | <b>RSI:</b> {p['rsi']:.1f}\n"
@@ -304,6 +354,8 @@ def send_telegram_watchlist(picks: list[dict], total_scanned: int, total_matched
             )
 
         send_telegram_message("\n".join(lines))
+        if part_idx < total_parts - 1:
+            time.sleep(0.5)
 
 
 def run_eod_swing_scan():
@@ -324,14 +376,27 @@ def run_eod_swing_scan():
                 period="6mo",
                 interval="1d",
                 group_by="ticker",
+                auto_adjust=True,
                 threads=True,
                 progress=False,
             )
+            if data is None or data.empty:
+                continue
+
+            is_multi = isinstance(data.columns, pd.MultiIndex)
             for sym in batch:
                 tk = f"{sym}.NS"
                 total_scanned += 1
                 try:
-                    df_sym = data[tk] if len(batch) > 1 else data
+                    if is_multi:
+                        if tk not in data.columns.get_level_values(0):
+                            continue
+                        df_sym = data[tk].copy()
+                    else:
+                        if len(batch) > 1:
+                            continue
+                        df_sym = data.copy()
+
                     res = analyze_stock(sym, df_sym, nifty_ret_20d)
                     if res:
                         candidates.append(res)
@@ -340,25 +405,34 @@ def run_eod_swing_scan():
         except Exception as e:
             print(f"Batch {i} error: {e}")
 
-    # Score onujayi sort kore Stage 2 (Mid/Large-Cap + OCF) check
+    # Score onujayi sort kore Stage 2 (Market Cap + OCF) check
     candidates.sort(key=lambda x: x["score"], reverse=True)
     top_picks = []
-    for c in candidates[: TOP_PICKS_LIMIT * 4]:
-        is_mid_large, ocf_pos, mcap_cr = check_stage2_fundamentals(c["symbol"])
+    checked_count = 0
+
+    for c in candidates[:MAX_FUNDAMENTAL_CHECKS]:
+        checked_count += 1
+        is_mid_large, ocf_pos, mcap_cr = check_stage2_fundamentals(
+            c["symbol"], c["turnover_cr"]
+        )
         if not is_mid_large:
             continue  # Small-cap skip
         c["ocf_positive"] = ocf_pos
         c["mcap_cr"] = mcap_cr
-        if ocf_pos:
+        if ocf_pos is True:
             c["score"] = min(c["score"] + 3.0, 100.0)
         top_picks.append(c)
         if len(top_picks) >= TOP_PICKS_LIMIT:
             break
+        time.sleep(0.1)
 
     top_picks.sort(key=lambda x: x["score"], reverse=True)
     save_latest_alerts([p["symbol"] for p in top_picks])
     send_telegram_watchlist(top_picks, total_scanned, len(candidates))
-    print(f"Scan complete! Scanned: {total_scanned}, Matched: {len(candidates)}, Final Picks: {len(top_picks)}")
+    print(
+        f"Scan complete! Scanned: {total_scanned}, Technical Matched: {len(candidates)}, "
+        f"Fundamental Checked: {checked_count}, Final Picks: {len(top_picks)}"
+    )
 
 
 if __name__ == "__main__":
