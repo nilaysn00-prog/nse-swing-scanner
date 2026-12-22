@@ -1,5 +1,6 @@
 import html
 import io
+import json
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -29,13 +30,14 @@ NSE_EQUITY_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv
 
 BATCH_SIZE = 50
 MIN_PRICE = 30.0
-MIN_AVG_TURNOVER_INR = 100_000_000.0      # Rs 10 Cr 20-day avg traded value
+MIN_AVG_TURNOVER_INR = 100_000_000.0       # Rs 10 Cr 20-day avg traded value
 FALLBACK_MIN_MCAP_INR = 250_000_000_000.0  # Approx Rs 25,000 Cr (only if index CSVs fail)
 MAX_RISK_PCT = 6.5
 MAX_FUNDAMENTAL_CHECKS = 40
 MAX_FUNDAMENTAL_CHECKS_FALLBACK = 80
 TOP_ALERTS = 15
 TELEGRAM_CHUNK_SIZE = 5
+ALERTS_OUTPUT_FILE = "latest_alerts.json"
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
@@ -49,6 +51,25 @@ HTTP_HEADERS = {
     "Accept": "text/csv,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Referer": "https://www.nseindia.com/",
 }
+
+
+# ============================================================
+# ALERT JSON EXPORT (FOR personal-stock-assistant SYNC)
+# ============================================================
+def save_latest_alerts(picks: list[dict], out_file: str = ALERTS_OUTPUT_FILE) -> None:
+    selected = picks[:TOP_ALERTS]
+    clean_symbols = []
+    for p in selected:
+        sym = str(p.get("symbol", "")).replace(".NS", "").upper().strip()
+        if sym and sym not in clean_symbols:
+            clean_symbols.append(sym)
+    payload = {
+        "date": datetime.now(IST).strftime("%Y-%m-%d"),
+        "symbols": clean_symbols,
+    }
+    with open(out_file, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    print(f"Saved {out_file} with {len(clean_symbols)} symbols: {clean_symbols}")
 
 
 # ============================================================
@@ -562,6 +583,7 @@ def main() -> None:
     else:
         print("No Large/Mid cap stocks passed all pre-move + fundamental filters today.")
 
+    save_latest_alerts(final_picks)
     send_all_alerts(
         picks=final_picks,
         total_scanned=len(symbols),
