@@ -2,7 +2,7 @@ name: Daily ALL-NSE Pre-Move Scan
 
 on:
   schedule:
-    - cron: "30 10 * * 1-5" # 4:00 PM IST (Mon-Fri) - market close-er 30 min por
+    - cron: "30 10 * * 1-5" # 4:00 PM IST (Mon-Fri)
   workflow_dispatch:
 
 permissions:
@@ -28,7 +28,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python swing_trade_eod_bot.py
+        run: python pre_move_eod_bot.py
 
       - name: Commit and push latest_alerts.json
         run: |
