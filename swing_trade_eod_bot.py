@@ -19,9 +19,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 TOP_PICKS_LIMIT = 15          # Top 15 Mid + Large Cap stocks
 CHUNK_SIZE = 5                # Telegram 4096-char limit bachate 5-ta kore split
 BATCH_SIZE = 100
-MIN_MARKET_CAP_CR = 5000      # ₹5,000 Cr+ (small-cap bad dite; chaile barate paren)
-LARGE_CAP_CR = 20000          # Tagging threshold (Large vs Mid)
-MAX_FUNDAMENTAL_CHECKS = 150  # Top candidates-er moddhe max koto gulo check hobe
+MIN_MARKET_CAP_CR = 5000      # ₹5,000 Cr+ (small-cap bad dite)
+LARGE_CAP_CR = 20000          # Large vs Mid tag threshold
+MAX_FUNDAMENTAL_CHECKS = 200  # 15-ta Mid/Large-Cap khujte max candidate check
 
 
 def get_ist_now() -> datetime:
@@ -135,7 +135,6 @@ def check_stage2_fundamentals(
             if mcap_cr < MIN_MARKET_CAP_CR:
                 return False, None, mcap_cr  # Small-cap hole cashflow call skip korbe
         elif turnover_cr < 50.0:
-            # Market cap data na pele low-turnover stock skip (small-cap risk komate)
             return False, None, None
 
         # 2. Qualified stock-er jonno OCF check
@@ -174,16 +173,16 @@ def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict |
     if prev_close <= 0 or close_20d_ago <= 0:
         return None
 
-    # 1. Price & Liquidity Filter (Min ₹100 & Min ₹20 Cr daily turnover)
-    if close < 100 or close > 15000:
+    # 1. Price & Liquidity Filter (Min ₹50 & Min ₹10 Cr daily turnover)
+    if close < 50 or close > 20000:
         return None
     turnover_cr = (close * vol) / 1e7
-    if turnover_cr < 20.0:
+    if turnover_cr < 10.0:
         return None
 
-    # 2. Anti-Chasing Filter (0% to 4.5% daily move — already spiked stocks skip)
+    # 2. Anti-Chasing Filter (-1.5% to +5.0% — boro 8-9% spike skip, tight base allow)
     day_chg_pct = ((close - prev_close) / prev_close) * 100
-    if day_chg_pct < 0.0 or day_chg_pct > 4.5:
+    if day_chg_pct < -1.5 or day_chg_pct > 5.0:
         return None
     if high == low:
         return None
@@ -205,23 +204,23 @@ def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict |
 
     vol_ratio = vol / avg_vol20
 
-    # 4. Trend & Tight Anti-Chasing Filter
-    if not (close > e20 and e20 > e50):
+    # 4. Trend & Balanced Pre-Breakout Filters
+    if not (close >= e20 * 0.99 and close > e50):
         return None
-    if close > e20 + (1.8 * atr):  # Tighter EMA distance (no chasing)
+    if close > e20 + (2.2 * atr):  # Extended stock anti-chasing guard
         return None
-    if not (50 <= rsi <= 63):      # Fresh momentum sweet spot (not overbought)
+    if not (45 <= rsi <= 68):
         return None
-    if vol_ratio < 1.0:
+    if vol_ratio < 0.7:            # Tight base volume dry-up allow
         return None
 
     # 5. Relative Strength vs Nifty 50 (20-day)
     stock_ret_20d = float((close / close_20d_ago - 1) * 100)
     rs_score = stock_ret_20d - nifty_ret_20d
-    if rs_score < 2.0:
+    if rs_score < -1.0:
         return None
 
-    # 6. Pre-Breakout & Pullback Setup Classification
+    # 6. Pre-Breakout & Pullback Setup Classification (Tier 1 -> Tier 2)
     prev_20_high = float(df["High"].iloc[-21:-1].max())
     prev_10_low = float(df["Low"].iloc[-11:-1].min())
     if prev_20_high <= 0:
@@ -229,35 +228,47 @@ def analyze_stock(symbol: str, df: pd.DataFrame, nifty_ret_20d: float) -> dict |
     dist_to_20h_pct = ((prev_20_high - close) / prev_20_high) * 100
 
     setup = None
-    score = 50.0
+    score = 45.0
 
-    if 0.0 <= dist_to_20h_pct <= 3.0 and close >= open_p and vol_ratio >= 1.0:
+    # Tier 1: A+ High-Priority Setups
+    if 0.0 <= dist_to_20h_pct <= 4.0 and close >= open_p * 0.995 and vol_ratio >= 0.8:
         setup = "Pre-Breakout Tight Base"
         score += 25
-    elif low <= e20 * 1.015 and close > e20 and close > open_p:
+    elif low <= e20 * 1.02 and close > e20 and close >= open_p * 0.995:
         setup = "20 EMA Pullback Bounce"
         score += 22
     elif low < prev_10_low and close > prev_10_low and close > open_p:
         setup = "SMC Liquidity Sweep"
-        score += 23
-    elif close > prev_20_high and vol_ratio >= 1.5:
+        score += 24
+    elif close > prev_20_high and vol_ratio >= 1.3:
         setup = "Fresh Breakout (Controlled)"
-        score += 20
+        score += 22
+    # Tier 2: Non-extended swing bases (slow dine Top 15 fill korte)
+    elif 0.0 <= dist_to_20h_pct <= 8.0 and abs(day_chg_pct) <= 2.5 and close > e50:
+        setup = "Consolidation / Base Build"
+        score += 14
+    elif close >= e20 * 0.99 and close > e50 and vol_ratio >= 1.0:
+        setup = "Trend Continuation Watch"
+        score += 12
     else:
         return None
 
-    # Scoring Bonuses (Max 100 -> 10.0 Rating)
-    if 1.3 <= vol_ratio <= 3.5:
-        score += 8
-    elif vol_ratio > 3.5:
+    # Scoring Bonuses (Max 100 -> 10.0 Rating; leaders opore thakbe)
+    if close > e20 and e20 > e50:
         score += 5
+    if 1.3 <= vol_ratio <= 3.5:
+        score += 7
+    elif vol_ratio > 3.5:
+        score += 4
     if rs_score >= 8.0:
-        score += 10
+        score += 9
     elif rs_score >= 4.0:
         score += 6
+    elif rs_score >= 1.5:
+        score += 3
     if turnover_cr >= 50.0:
-        score += 5
-    if 54 <= rsi <= 61:
+        score += 4
+    if 52 <= rsi <= 62:
         score += 5
 
     # Risk Management Levels
@@ -339,7 +350,7 @@ def send_telegram_watchlist(picks: list[dict], total_scanned: int, total_matched
                 cap_tag = "Mid"
 
             lines.append(
-                f"\n<b>{rank_badge} | <a href='{tv_url}'>{safe_symbol}</a></b> ({cap_tag}) — ₹{p['close']:.2f} (+{p['day_chg_pct']:.2f}%)\n"
+                f"\n<b>{rank_badge} | <a href='{tv_url}'>{safe_symbol}</a></b> ({cap_tag}) — ₹{p['close']:.2f} ({p['day_chg_pct']:+.2f}%)\n"
                 f"⭐ <b>Rating:</b> {rating}/10 | 💵 <b>OCF:</b> {ocf_status}\n"
                 f"🎯 <b>Setup:</b> {p['setup']}\n"
                 f"📊 <b>RS vs Nifty:</b> {p['rs_score']:+.1f}% | 🔥 <b>Vol:</b> {p['vol_ratio']:.1f}x | <b>RSI:</b> {p['rsi']:.1f}\n"
