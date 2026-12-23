@@ -1,29 +1,36 @@
-name: Daily NSE Swing Scanner
+name: Pre-Move Radar Scan
 
 on:
-  workflow_dispatch:
   schedule:
-    # Monday to Friday at 3:45 PM IST (10:15 AM UTC)
-    - cron: '15 10 * * 1-5'
+    - cron: '10 11 * * 1-5' # 11:10 UTC = 4:40 PM IST (Mon-Fri)
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
-  scan:
+  pre-move-scan:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/checkout@v5
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-
       - name: Install dependencies
-        run: pip install yfinance pandas numpy requests
-
-      - name: Run NSE Swing Scanner Bot
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir yfinance pandas numpy requests pytz
+      - name: Run Pre-Move Radar Scanner
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python swing_trade_eod_bot.py
+        run: python pre_move_eod_bot.py
+      - name: Commit and push latest_alerts.json & pre_move_history.csv
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add latest_alerts.json pre_move_history.csv
+          git commit -m "Update latest alerts & pre-move history CSV" || exit 0
+          git push
