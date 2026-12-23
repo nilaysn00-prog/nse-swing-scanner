@@ -314,7 +314,8 @@ def main():
 
     elapsed = int(round(time.time() - start_time))
 
-    with open("latest_alerts.json", "w") as f:
+    # আলাদা JSON ফাইলে সেভ করা (যাতে swing_trade_eod_bot.py-এর latest_alerts.json ওভাররাইট না হয়)
+    with open("latest_premove.json", "w") as f:
         json.dump({
             "date": data_date,
             "picks": top_picks
