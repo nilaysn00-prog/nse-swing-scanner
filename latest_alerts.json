@@ -100,6 +100,56 @@
       "range_10d": 3.9,
       "breakout": 132500.0,
       "sl": 127405.0
+    },
+    {
+      "symbol": "MANKIND",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 2840.0,
+      "score": 70,
+      "rs": 6.91,
+      "range_10d": 4.8,
+      "breakout": 2864.7,
+      "sl": 2728.1
+    },
+    {
+      "symbol": "MARICO",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 961.15,
+      "score": 70,
+      "rs": 3.48,
+      "range_10d": 4.9,
+      "breakout": 972.0,
+      "sl": 925.1
+    },
+    {
+      "symbol": "MEESHO",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 268.45,
+      "score": 70,
+      "rs": 7.96,
+      "range_10d": 6.3,
+      "breakout": 273.2,
+      "sl": 256.2
+    },
+    {
+      "symbol": "ENRIN",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 3381.2,
+      "score": 70,
+      "rs": 11.7,
+      "range_10d": 6.4,
+      "breakout": 3513.2,
+      "sl": 3296.0
+    },
+    {
+      "symbol": "DRREDDY",
+      "setup": "PRE-MOVE SWEEP",
+      "cmp": 1345.0,
+      "score": 65,
+      "rs": -2.24,
+      "range_10d": 11.6,
+      "breakout": 1450.0,
+      "sl": 1294.4
     }
   ]
 }
