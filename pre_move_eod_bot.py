@@ -81,7 +81,6 @@ def analyze_premove(symbol, df, nifty_ret_20d):
 
     # Volatility Contraction & Volume Dry-Up
     range_10d = float((high.iloc[-10:].max() - low.iloc[-10:].min()) / cmp * 100)
-    range_30d = float((high.iloc[-30:].max() - low.iloc[-30:].min()) / cmp * 100)
     vol_3d = float(vol.iloc[-3:].mean())
 
     ema20 = float(close.ewm(span=20).mean().iloc[-1])
@@ -105,13 +104,13 @@ def analyze_premove(symbol, df, nifty_ret_20d):
         if rs_diff > 2:
             score += 15
 
-    # 2. PRE-MOVE SWEEP (Recent low sweep below 20D low & strong close back above EMA20)
+    # 2. PRE-MOVE SWEEP (Recent low sweep below 20D low & strong close back above EMA200)
     prev_20_low = float(low.iloc[-21:-1].min())
     today_low = float(low.iloc[-1])
     if today_low < prev_20_low and cmp > float(close.iloc[-2]) and cmp > ema200:
         setup = "PRE-MOVE SWEEP"
         score += 45
-        if vol.iloc[-1] > avg_vol_20 * 1.1:
+        if float(vol.iloc[-1]) > avg_vol_20 * 1.1:
             score += 20
         if rs_diff > 0:
             score += 15
