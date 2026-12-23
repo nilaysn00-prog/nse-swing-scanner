@@ -1,20 +1,105 @@
 {
   "date": "2026-12-23",
-  "symbols": [
-    "EICHERMOT",
-    "MOTHERSON",
-    "DLF",
-    "ENRIN",
-    "ENDURANCE",
-    "MANKIND",
-    "MCX",
-    "MARICO",
-    "BEL",
-    "DIVISLAB",
-    "M&M",
-    "JSWSTEEL",
-    "KPRMILL",
-    "PIDILITIND",
-    "ABB"
+  "picks": [
+    {
+      "symbol": "EICHERMOT",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 8404.0,
+      "score": 85,
+      "rs": 3.87,
+      "range_10d": 4.0,
+      "breakout": 8530.0,
+      "sl": 8190.0
+    },
+    {
+      "symbol": "360ONE",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 1262.0,
+      "score": 70,
+      "rs": 5.43,
+      "range_10d": 5.6,
+      "breakout": 1296.9,
+      "sl": 1225.7
+    },
+    {
+      "symbol": "BEL",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 423.95,
+      "score": 70,
+      "rs": 5.94,
+      "range_10d": 4.5,
+      "breakout": 430.85,
+      "sl": 411.7
+    },
+    {
+      "symbol": "DIVISLAB",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 12887.0,
+      "score": 70,
+      "rs": 11.93,
+      "range_10d": 5.5,
+      "breakout": 13040.0,
+      "sl": 12333.0
+    },
+    {
+      "symbol": "HDFCBANK",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 865.0,
+      "score": 70,
+      "rs": 1.48,
+      "range_10d": 4.4,
+      "breakout": 886.3,
+      "sl": 848.0
+    },
+    {
+      "symbol": "HINDPETRO",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 391.25,
+      "score": 70,
+      "rs": 2.59,
+      "range_10d": 4.6,
+      "breakout": 400.05,
+      "sl": 381.9
+    },
+    {
+      "symbol": "HINDUNILVR",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 2189.0,
+      "score": 70,
+      "rs": 3.87,
+      "range_10d": 5.1,
+      "breakout": 2244.1,
+      "sl": 2133.0
+    },
+    {
+      "symbol": "ICICIBANK",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 1632.1,
+      "score": 70,
+      "rs": 2.45,
+      "range_10d": 4.6,
+      "breakout": 1683.0,
+      "sl": 1608.6
+    },
+    {
+      "symbol": "INDUSINDBK",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 993.35,
+      "score": 70,
+      "rs": 3.96,
+      "range_10d": 5.5,
+      "breakout": 1015.45,
+      "sl": 960.45
+    },
+    {
+      "symbol": "MRF",
+      "setup": "PRE-BREAKOUT COIL",
+      "cmp": 130405.0,
+      "score": 70,
+      "rs": 2.65,
+      "range_10d": 3.9,
+      "breakout": 132500.0,
+      "sl": 127405.0
+    }
   ]
 }
