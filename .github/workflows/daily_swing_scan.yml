@@ -32,10 +32,10 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python swing_trade_eod_bot.py
-      - name: Commit and push latest_alerts.json & pre_move_history.csv
+      - name: Commit and push JSONs & CSV history
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add latest_alerts.json pre_move_history.csv
-          git commit -m "Update latest alerts & pre-move history CSV" || exit 0
+          git add latest_alerts.json latest_premove.json pre_move_history.csv
+          git commit -m "Update alerts JSONs & pre-move history CSV" || exit 0
           git push
