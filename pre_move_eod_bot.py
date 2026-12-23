@@ -186,7 +186,7 @@ def main():
         except Exception as e:
             print(f"Batch {i} error:", e)
 
-    results = sorted(results, key=lambda x: x["score"], reverse=True)[:10]
+    results = sorted(results, key=lambda x: x["score"], reverse=True)[:15]
 
     # latest_alerts.json ও pre_move_history.csv সেভ করা
     with open("latest_alerts.json", "w") as f:
