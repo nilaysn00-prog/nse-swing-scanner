@@ -238,40 +238,48 @@ def analyze_stock(symbol, df, nifty_ret_20d):
     }
 
 def log_premove_to_csv(results, data_date):
-    """প্রতিদিনের সিলেক্টেড ১৫টি স্টক pre_move_history.csv ফাইলে সেভ করে।"""
+    """প্রতিদিনের সিলেক্টেড স্টক pre_move_history.csv-তে সেভ করে (ডুপ্লিকেট ছাড়া)।"""
     file_path = "pre_move_history.csv"
-    file_exists = os.path.exists(file_path)
+    cols = [
+        "Date", "Symbol", "Score", "Setup", "Tags",
+        "CMP", "Chg_Pct", "RS20_Pct", "Buy_Above",
+        "SL", "Risk_Pct", "Target_2R", "Target_3R",
+        "ATR_Ratio", "Vol_Dry", "MCap_Cr", "OCF_Cr"
+    ]
 
-    with open(file_path, mode="a", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        if not file_exists:
-            writer.writerow([
-                "Date", "Symbol", "Score", "Setup", "Tags",
-                "CMP", "Chg_Pct", "RS20_Pct", "Buy_Above",
-                "SL", "Risk_Pct", "Target_2R", "Target_3R",
-                "ATR_Ratio", "Vol_Dry", "MCap_Cr", "OCF_Cr"
-            ])
-        for r in results:
-            writer.writerow([
-                data_date,
-                r["symbol"],
-                r["score"],
-                r["setup_type"],
-                " | ".join(r["tags"]),
-                r["cmp"],
-                r["pct_chg"],
-                r["rs20"],
-                r["buy_above"],
-                r["sl"],
-                r["risk_pct"],
-                r["t2r"],
-                r["t3r"],
-                r["atr_ratio"],
-                r["vol_dry"],
-                r.get("mcap_cr") if r.get("mcap_cr") is not None else "",
-                r.get("ocf_cr") if r.get("ocf_cr") is not None else ""
-            ])
-    print(f"Logged {len(results)} pre-move picks to {file_path}")
+    new_rows = []
+    for r in results:
+        new_rows.append({
+            "Date": data_date,
+            "Symbol": r["symbol"],
+            "Score": r["score"],
+            "Setup": r["setup_type"],
+            "Tags": " | ".join(r["tags"]),
+            "CMP": r["cmp"],
+            "Chg_Pct": r["pct_chg"],
+            "RS20_Pct": r["rs20"],
+            "Buy_Above": r["buy_above"],
+            "SL": r["sl"],
+            "Risk_Pct": r["risk_pct"],
+            "Target_2R": r["t2r"],
+            "Target_3R": r["t3r"],
+            "ATR_Ratio": r["atr_ratio"],
+            "Vol_Dry": r["vol_dry"],
+            "MCap_Cr": r.get("mcap_cr") if r.get("mcap_cr") is not None else "",
+            "OCF_Cr": r.get("ocf_cr") if r.get("ocf_cr") is not None else ""
+        })
+
+    new_df = pd.DataFrame(new_rows, columns=cols)
+
+    if os.path.exists(file_path):
+        old_df = pd.read_csv(file_path)
+        combined = pd.concat([old_df, new_df], ignore_index=True)
+        combined = combined.drop_duplicates(subset=["Date", "Symbol"], keep="last")
+    else:
+        combined = new_df
+
+    combined.to_csv(file_path, index=False, encoding="utf-8")
+    print(f"Saved {len(new_df)} picks to {file_path} (Total rows: {len(combined)})")
 
 def main():
     start_time = time.time()
