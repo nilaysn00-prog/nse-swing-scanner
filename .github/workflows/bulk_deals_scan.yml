@@ -1,0 +1,26 @@
+name: Daily FII/DII Bulk & Block Deals (LM250)
+
+on:
+  schedule:
+    # 14:30 UTC = 8:00 PM IST (Mon-Fri)
+    - cron: '30 14 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  bulk-deals:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          pip install --no-cache-dir pandas requests pytz
+      - name: Run Bulk & Block Deals Bot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python bulk_deals_bot.py
