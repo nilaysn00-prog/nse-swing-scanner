@@ -17,6 +17,11 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 }
 
+IGNORE_KEYWORDS = [
+    "forecast", "prediction", "price target", "target price",
+    "share price target", "analysis", "buy sell", "outlook 202"
+]
+
 def send_telegram(msg):
     if not BOT_TOKEN or not CHAT_ID:
         print(msg)
@@ -46,7 +51,7 @@ def fetch_lm250_symbols():
     ]
 
 def fetch_latest_news(symbol_name):
-    """Google News RSS theke stock-er latest 1-2 ta news headline ane."""
+    """Google News RSS theke generic forecast bad diye asol news headline ane."""
     query = urllib.parse.quote(f"{symbol_name} NSE stock news")
     rss_url = f"https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
     headlines = []
@@ -54,11 +59,21 @@ def fetch_latest_news(symbol_name):
         r = requests.get(rss_url, headers=HEADERS, timeout=10)
         if r.status_code == 200:
             root = ET.fromstring(r.content)
-            for item in root.findall(".//item")[:2]:
+            for item in root.findall(".//item")[:10]:  # Prothom 10-ta check korbe
                 title = item.find("title").text if item.find("title") is not None else ""
                 link = item.find("link").text if item.find("link") is not None else ""
-                if title:
-                    headlines.append((title.split(" - ")[0], link))
+                if not title:
+                    continue
+                clean_title = title.split(" - ")[0].strip()
+                title_lower = clean_title.lower()
+
+                # Generic forecast / prediction article skip korbe
+                if any(bad in title_lower for bad in IGNORE_KEYWORDS):
+                    continue
+
+                headlines.append((clean_title, link))
+                if len(headlines) >= 2:
+                    break
     except Exception:
         pass
     return headlines
