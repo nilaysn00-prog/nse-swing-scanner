@@ -1,4 +1,4 @@
-name: Daily Swing & Pre-Move Scan
+name: Daily Swing, Pre-Move & News Scan
 
 on:
   schedule:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  pre-move-scan:
+  daily-scans:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -32,6 +32,11 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python swing_trade_eod_bot.py
+      - name: Run Big Mover + News Radar (LM250)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python news_mover_bot.py
       - name: Commit and push JSONs & CSV history
         run: |
           git config --global user.name "github-actions[bot]"
