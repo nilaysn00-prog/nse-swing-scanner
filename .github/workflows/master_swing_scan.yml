@@ -1,0 +1,26 @@
+name: Master Swing Scanner (50K / 1% Risk)
+
+on:
+  schedule:
+    # 15:30 UTC = 9:00 PM IST (Mon-Fri)
+    - cron: '30 15 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  master-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          pip install --no-cache-dir yfinance pandas numpy requests pytz
+      - name: Run Master Swing Scanner
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python master_swing_scanner.py
