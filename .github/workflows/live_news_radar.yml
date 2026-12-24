@@ -1,0 +1,26 @@
+name: Live Market News & Big Mover Radar
+
+on:
+  schedule:
+    # IST 9:30 AM - 3:30 PM (UTC 4:00 AM - 10:00 AM), Mon-Fri, every 30 mins
+    - cron: '0,30 4-9 * * 1-5'
+  workflow_dispatch:
+
+jobs:
+  live-news-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          pip install --no-cache-dir yfinance pandas numpy requests pytz
+      - name: Run Big Mover + News Radar
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python news_mover_bot.py
