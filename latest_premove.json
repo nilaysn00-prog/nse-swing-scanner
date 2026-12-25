@@ -26,6 +26,76 @@
       "ocf_cr": null
     },
     {
+      "symbol": "LENSKART",
+      "score": 115.6,
+      "setup_type": "PRE-BREAKOUT COIL",
+      "tags": [
+        "NR7",
+        "BB-Sqz",
+        "ATR-Tight",
+        "Vol-Dry",
+        "RS+"
+      ],
+      "cmp": 712.3,
+      "pct_chg": -0.58,
+      "rs20": 0.4,
+      "buy_above": 736.94,
+      "sl": 694.61,
+      "risk_pct": 5.74,
+      "t2r": 821.6,
+      "t3r": 863.93,
+      "atr_ratio": 0.75,
+      "vol_dry": 0.47,
+      "mcap_cr": 123411,
+      "ocf_cr": 1857
+    },
+    {
+      "symbol": "ENRIN",
+      "score": 109.5,
+      "setup_type": "PRE-BREAKOUT COIL",
+      "tags": [
+        "BB-Sqz",
+        "ATR-Tight",
+        "Vol-Dry",
+        "RS+"
+      ],
+      "cmp": 3320.2,
+      "pct_chg": -1.8,
+      "rs20": 8.3,
+      "buy_above": 3509.21,
+      "sl": 3305.97,
+      "risk_pct": 5.79,
+      "t2r": 3915.69,
+      "t3r": 4118.93,
+      "atr_ratio": 0.84,
+      "vol_dry": 0.33,
+      "mcap_cr": 118239,
+      "ocf_cr": 1420
+    },
+    {
+      "symbol": "MEESHO",
+      "score": 107.6,
+      "setup_type": "PRE-BREAKOUT COIL",
+      "tags": [
+        "NR7",
+        "BB-Sqz",
+        "Vol-Dry",
+        "RS+"
+      ],
+      "cmp": 266.5,
+      "pct_chg": -0.73,
+      "rs20": 4.4,
+      "buy_above": 273.47,
+      "sl": 259.48,
+      "risk_pct": 5.12,
+      "t2r": 301.45,
+      "t3r": 315.44,
+      "atr_ratio": 0.98,
+      "vol_dry": 0.29,
+      "mcap_cr": 123478,
+      "ocf_cr": -3304
+    },
+    {
       "symbol": "MARICO",
       "score": 107.5,
       "setup_type": "PRE-BREAKOUT COIL",
@@ -49,6 +119,29 @@
       "ocf_cr": 2075
     },
     {
+      "symbol": "MANKIND",
+      "score": 105.7,
+      "setup_type": "PRE-BREAKOUT COIL",
+      "tags": [
+        "BB-Sqz",
+        "ATR-Tight",
+        "Vol-Dry",
+        "RS+"
+      ],
+      "cmp": 2810.0,
+      "pct_chg": -1.06,
+      "rs20": 5.8,
+      "buy_above": 2867.56,
+      "sl": 2745.0,
+      "risk_pct": 4.27,
+      "t2r": 3112.68,
+      "t3r": 3235.24,
+      "atr_ratio": 0.85,
+      "vol_dry": 0.55,
+      "mcap_cr": 116076,
+      "ocf_cr": 3303
+    },
+    {
       "symbol": "EICHERMOT",
       "score": 105.1,
       "setup_type": "PRE-BREAKOUT COIL",
@@ -67,7 +160,7 @@
       "t2r": 9056.77,
       "t3r": 9315.89,
       "atr_ratio": 0.82,
-      "vol_dry": 0.45,
+      "vol_dry": 0.44,
       "mcap_cr": 228835,
       "ocf_cr": 5819
     },
@@ -90,7 +183,7 @@
       "t2r": 1772.72,
       "t3r": 1828.5,
       "atr_ratio": 0.79,
-      "vol_dry": 0.76,
+      "vol_dry": 0.75,
       "mcap_cr": 1171520,
       "ocf_cr": -365506
     },
@@ -113,31 +206,9 @@
       "t2r": 427.69,
       "t3r": 442.76,
       "atr_ratio": 0.85,
-      "vol_dry": 0.65,
+      "vol_dry": 0.64,
       "mcap_cr": 83666,
       "ocf_cr": 9212
-    },
-    {
-      "symbol": "SONACOMS",
-      "score": 100.0,
-      "setup_type": "PRE-BREAKOUT COIL",
-      "tags": [
-        "NR7",
-        "Vol-Dry",
-        "RS+"
-      ],
-      "cmp": 973.95,
-      "pct_chg": -0.5,
-      "rs20": 12.1,
-      "buy_above": 1007.96,
-      "sl": 959.48,
-      "risk_pct": 4.81,
-      "t2r": 1104.92,
-      "t3r": 1153.4,
-      "atr_ratio": 0.92,
-      "vol_dry": 0.67,
-      "mcap_cr": 60956,
-      "ocf_cr": 913
     },
     {
       "symbol": "HDFCBANK",
@@ -163,8 +234,30 @@
       "ocf_cr": -414913
     },
     {
-      "symbol": "DELHIVERY",
-      "score": 99.1,
+      "symbol": "GROWW",
+      "score": 98.7,
+      "setup_type": "PRE-BREAKOUT COIL",
+      "tags": [
+        "NR7",
+        "Vol-Dry",
+        "RS+"
+      ],
+      "cmp": 239.82,
+      "pct_chg": -1.18,
+      "rs20": 9.1,
+      "buy_above": 247.89,
+      "sl": 234.03,
+      "risk_pct": 5.59,
+      "t2r": 275.61,
+      "t3r": 289.47,
+      "atr_ratio": 0.94,
+      "vol_dry": 0.61,
+      "mcap_cr": 148486,
+      "ocf_cr": -696
+    },
+    {
+      "symbol": "M&M",
+      "score": 98.5,
       "setup_type": "PRE-BREAKOUT COIL",
       "tags": [
         "BB-Sqz",
@@ -172,18 +265,41 @@
         "Vol-Dry",
         "RS+"
       ],
-      "cmp": 459.15,
-      "pct_chg": -0.4,
-      "rs20": 1.4,
-      "buy_above": 476.68,
-      "sl": 450.65,
-      "risk_pct": 5.46,
-      "t2r": 528.74,
-      "t3r": 554.77,
-      "atr_ratio": 0.89,
-      "vol_dry": 0.52,
-      "mcap_cr": 34437,
-      "ocf_cr": 1222
+      "cmp": 3442.0,
+      "pct_chg": -1.79,
+      "rs20": 1.0,
+      "buy_above": 3519.02,
+      "sl": 3423.14,
+      "risk_pct": 2.72,
+      "t2r": 3710.78,
+      "t3r": 3806.66,
+      "atr_ratio": 0.87,
+      "vol_dry": 0.72,
+      "mcap_cr": 413302,
+      "ocf_cr": 9781
+    },
+    {
+      "symbol": "ABBOTINDIA",
+      "score": 97.6,
+      "setup_type": "PRE-BREAKOUT COIL",
+      "tags": [
+        "BB-Sqz",
+        "ATR-Tight",
+        "Vol-Dry",
+        "RS+"
+      ],
+      "cmp": 26900.0,
+      "pct_chg": -0.09,
+      "rs20": 0.4,
+      "buy_above": 27352.32,
+      "sl": 26302.29,
+      "risk_pct": 3.84,
+      "t2r": 29452.38,
+      "t3r": 30502.41,
+      "atr_ratio": 0.87,
+      "vol_dry": 0.63,
+      "mcap_cr": 57161,
+      "ocf_cr": 1456
     },
     {
       "symbol": "JSWSTEEL",
@@ -204,139 +320,31 @@
       "t2r": 1400.77,
       "t3r": 1437.49,
       "atr_ratio": 0.86,
-      "vol_dry": 0.57,
+      "vol_dry": 0.56,
       "mcap_cr": 319740,
       "ocf_cr": 30832
     },
     {
-      "symbol": "PETRONET",
-      "score": 95.0,
+      "symbol": "ITCHOTELS",
+      "score": 96.0,
       "setup_type": "PRE-BREAKOUT COIL",
       "tags": [
         "NR7",
         "Vol-Dry",
         "RS+"
       ],
-      "cmp": 339.9,
-      "pct_chg": 0.16,
-      "rs20": 6.7,
-      "buy_above": 341.69,
-      "sl": 327.94,
-      "risk_pct": 4.02,
-      "t2r": 369.19,
-      "t3r": 382.94,
-      "atr_ratio": 1.11,
-      "vol_dry": 0.65,
-      "mcap_cr": 50985,
-      "ocf_cr": 5920
-    },
-    {
-      "symbol": "IOC",
-      "score": 89.5,
-      "setup_type": "PRE-BREAKOUT COIL",
-      "tags": [
-        "NR7",
-        "Vol-Dry",
-        "RS+"
-      ],
-      "cmp": 146.69,
-      "pct_chg": 0.38,
-      "rs20": 3.0,
-      "buy_above": 147.04,
-      "sl": 141.62,
-      "risk_pct": 3.69,
-      "t2r": 157.88,
-      "t3r": 163.3,
-      "atr_ratio": 0.91,
-      "vol_dry": 0.76,
-      "mcap_cr": 207144,
-      "ocf_cr": 53789
-    },
-    {
-      "symbol": "TORNTPHARM",
-      "score": 89.3,
-      "setup_type": "PRE-BREAKOUT COIL",
-      "tags": [
-        "NR7",
-        "Vol-Dry",
-        "RS+"
-      ],
-      "cmp": 5115.0,
-      "pct_chg": -0.53,
-      "rs20": 2.9,
-      "buy_above": 5324.82,
-      "sl": 5018.44,
-      "risk_pct": 5.75,
-      "t2r": 5937.58,
-      "t3r": 6243.96,
-      "atr_ratio": 1.04,
-      "vol_dry": 0.7,
-      "mcap_cr": 194558,
-      "ocf_cr": 4437
-    },
-    {
-      "symbol": "AUROPHARMA",
-      "score": 86.3,
-      "setup_type": "PRE-BREAKOUT COIL",
-      "tags": [
-        "NR7",
-        "RS+"
-      ],
-      "cmp": 1928.5,
-      "pct_chg": -0.49,
-      "rs20": 8.9,
-      "buy_above": 1979.98,
-      "sl": 1901.89,
-      "risk_pct": 3.94,
-      "t2r": 2136.16,
-      "t3r": 2214.25,
-      "atr_ratio": 0.98,
-      "vol_dry": 0.9,
-      "mcap_cr": 110962,
-      "ocf_cr": 5924
-    },
-    {
-      "symbol": "HINDUNILVR",
-      "score": 85.4,
-      "setup_type": "PRE-BREAKOUT COIL",
-      "tags": [
-        "BB-Sqz",
-        "Vol-Dry",
-        "RS+"
-      ],
-      "cmp": 2125.0,
-      "pct_chg": -2.92,
-      "rs20": 1.6,
-      "buy_above": 2191.19,
-      "sl": 2111.37,
-      "risk_pct": 3.64,
-      "t2r": 2350.83,
-      "t3r": 2430.65,
+      "cmp": 195.81,
+      "pct_chg": -0.87,
+      "rs20": 7.3,
+      "buy_above": 205.01,
+      "sl": 193.08,
+      "risk_pct": 5.82,
+      "t2r": 228.87,
+      "t3r": 240.8,
       "atr_ratio": 0.93,
-      "vol_dry": 0.44,
-      "mcap_cr": 499288,
-      "ocf_cr": 12754
-    },
-    {
-      "symbol": "SBIN",
-      "score": 85.0,
-      "setup_type": "PRE-BREAKOUT COIL",
-      "tags": [
-        "NR7",
-        "Vol-Dry"
-      ],
-      "cmp": 1092.0,
-      "pct_chg": 0.02,
-      "rs20": -1.6,
-      "buy_above": 1113.11,
-      "sl": 1059.78,
-      "risk_pct": 4.79,
-      "t2r": 1219.77,
-      "t3r": 1273.1,
-      "atr_ratio": 0.94,
-      "vol_dry": 0.74,
-      "mcap_cr": 1007983,
-      "ocf_cr": -740257
+      "vol_dry": 0.22,
+      "mcap_cr": 40794,
+      "ocf_cr": 1363
     }
   ]
 }
