@@ -2,11 +2,16 @@
   "date": "2026-12-31",
   "symbols": [
     "ABBOTINDIA",
+    "ABCAPITAL",
     "APARINDS",
+    "BHARATFORG",
     "BHEL",
     "BSE",
     "CGPOWER",
+    "CRISIL",
+    "CUMMINSIND",
     "FLUOROCHEM",
+    "HAL",
     "HINDALCO",
     "HINDCOPPER",
     "ICICIGI",
@@ -18,6 +23,7 @@
     "POWERINDIA",
     "SAIL",
     "TCS",
+    "THERMAX",
     "TORNTPOWER",
     "VEDL"
   ]
