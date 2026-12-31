@@ -1,25 +1,15 @@
 {
-  "date": "2026-12-30",
+  "date": "2026-12-31",
   "symbols": [
+    "APARINDS",
+    "BHEL",
     "FLUOROCHEM",
-    "GLAXO",
-    "IDFCFIRSTB",
-    "INDHOTEL",
-    "IPCALAB",
-    "ITCHOTELS",
-    "LENSKART",
-    "LLOYDSME",
-    "LODHA",
-    "M&MFIN",
-    "MEESHO",
-    "MFSL",
-    "NYKAA",
-    "PAYTM",
-    "PERSISTENT",
-    "PHOENIXLTD",
-    "PIRAMALFIN",
-    "PRESTIGE",
-    "RADICO",
-    "TORNTPOWER"
+    "HINDALCO",
+    "HINDCOPPER",
+    "KEI",
+    "NATIONALUM",
+    "POLYCAB",
+    "SAIL",
+    "VEDL"
   ]
 }
