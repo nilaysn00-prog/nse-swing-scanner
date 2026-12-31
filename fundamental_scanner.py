@@ -6,23 +6,20 @@ import pandas as pd
 import yfinance as yf
 from bs4 import BeautifulSoup
 from datetime import datetime
+from curl_cffi import requests as cffi_requests
 
 # --- CONFIGURATION ---
-# Environment variable (GitHub Secrets) ba niche direct link bosate paren
 SCREENER_URL = os.environ.get(
-    "SCREENER_URL", 
-    "https://www.screener.in/screens/YOUR_SCREEN_ID/YOUR_SCREEN_NAME/"
-)
+    "SCREENER_URL",
+    "https://www.screener.in/screens/4190440/gemini/"
+).strip()
+
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-}
-
 def send_telegram_message(text):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        print("Telegram credentials missing! Printing output:\n", text)
+        print("Telegram credentials missing! Output:\n", text)
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
@@ -39,20 +36,29 @@ def send_telegram_message(text):
         print("Failed to send Telegram message:", e)
 
 def fetch_screener_stocks(url):
-    """Screener.in public screen theke NSE stock symbols fetch kore."""
-    print(f"Fetching stocks from: {url}")
+    """curl_cffi diye Screener.in public screen theke NSE stock symbols fetch kore."""
+    base_url = url.split("?")[0].rstrip("/") + "/"
+    print(f"Fetching stocks from: {base_url}")
     symbols = []
-    # Prothom 2 page scan korbe (up to 50 stocks)
-    for page in range(1, 3):
-        page_url = f"{url}?page={page}"
+
+    # 3ta page scan korbe (up to 75 stocks)
+    for page in range(1, 4):
+        page_url = f"{base_url}?page={page}"
         try:
-            resp = requests.get(page_url, headers=HEADERS, timeout=20)
+            resp = cffi_requests.get(
+                page_url,
+                impersonate="chrome120",
+                timeout=25
+            )
+            print(f"Page {page} HTTP Status: {resp.status_code}")
             if resp.status_code != 200:
-                print(f"Screener HTTP {resp.status_code} on page {page}")
+                print(f"Screener returned HTTP {resp.status_code} on page {page}")
                 break
+
             soup = BeautifulSoup(resp.text, "html.parser")
             table = soup.find("table", class_="data-table")
             if not table:
+                print(f"No data-table found on page {page}")
                 break
 
             rows = table.find_all("tr")[1:]  # Header bad diye
@@ -64,25 +70,26 @@ def fetch_screener_stocks(url):
                 if not link:
                     continue
                 href = link.get("href", "")
-                # /company/RELIANCE/consolidated/ -> RELIANCE
                 parts = [p for p in href.split("/") if p]
                 if len(parts) >= 2:
                     sym = parts[1].strip().upper()
-                    # BSE numeric code bad diye sudhu NSE ticker neya
+                    # Sudhu NSE ticker neya (numeric BSE code bad)
                     if not sym.isdigit() and sym not in [s["symbol"] for s in symbols]:
                         cols = [td.get_text(strip=True) for td in row.find_all("td")]
                         cmp_val = cols[2] if len(cols) > 2 else "N/A"
                         pe_val = cols[3] if len(cols) > 3 else "N/A"
                         mcap_val = cols[4] if len(cols) > 4 else "N/A"
-                        roce_val = cols[7] if len(cols) > 7 else "N/A"
+                        roce_val = cols[9] if len(cols) > 9 else "N/A"
+                        roe_val = cols[10] if len(cols) > 10 else "N/A"
                         symbols.append({
                             "symbol": sym,
                             "cmp": cmp_val,
                             "pe": pe_val,
                             "mcap": mcap_val,
-                            "roce": roce_val
+                            "roce": roce_val,
+                            "roe": roe_val
                         })
-            time.sleep(1)
+            time.sleep(1.5)
         except Exception as e:
             print(f"Error scraping page {page}: {e}")
             break
@@ -92,7 +99,7 @@ def check_technical_uptrend(stocks):
     """yfinance diye check korbe stock-ti 200 EMA er upore o strong trend-e ache ki na."""
     if not stocks:
         return []
-    
+
     tickers = [f"{s['symbol']}.NS" for s in stocks]
     print(f"Downloading price data for {len(tickers)} stocks...")
     try:
@@ -142,14 +149,10 @@ def check_technical_uptrend(stocks):
     return qualified
 
 def main():
-    if "YOUR_SCREEN_ID" in SCREENER_URL:
-        print("Please set your actual SCREENER_URL in GitHub Secrets or inside the script.")
-        return
-
     raw_stocks = fetch_screener_stocks(SCREENER_URL)
     print(f"Found {len(raw_stocks)} fundamental stocks from Screener.")
     if not raw_stocks:
-        send_telegram_message("⚠️ <b>Fundamental Scanner:</b> Screener theke kono stock fetch kora jayni. Screen link-ti Public ache ki na check korun.")
+        send_telegram_message("⚠️ <b>Fundamental Scanner:</b> Screener theke kono stock fetch kora jayni. Actions log check korun.")
         return
 
     final_stocks = check_technical_uptrend(raw_stocks)
@@ -163,15 +166,16 @@ def main():
     lines = [
         f"🏛 <b>Fundamental + Uptrend Scanner</b>",
         f"📅 <i>{today_str} | Mid & Large Cap</i>",
-        f"Filter: ROCE>15% | ROE>15% | D/E<0.5 | OCF>0 | Above 200 EMA",
+        f"Filter: Screener Fundamental + Above 200 EMA",
         "━━━━━━━━━━━━━━━━━━"
     ]
 
     for idx, s in enumerate(final_stocks[:15], 1):
         lines.append(
             f"<b>{idx}. {s['symbol']}</b> — ₹{s['ltp']} ({s['trend']})\n"
-            f"   P/E: {s['pe']} | ROCE: {s['roce']}% | MCap: ₹{s['mcap']} Cr\n"
-            f"   52W High theke: -{s['dist_high']}% | 200 EMA: ₹{s['ema200']}"
+            f"   P/E: {s['pe']} | ROCE: {s['roce']} | ROE: {s['roe']}\n"
+            f"   MCap: ₹{s['mcap']} Cr | 52W High theke: -{s['dist_high']}%\n"
+            f"   200 EMA: ₹{s['ema200']}"
         )
 
     lines.append("━━━━━━━━━━━━━━━━━━")
